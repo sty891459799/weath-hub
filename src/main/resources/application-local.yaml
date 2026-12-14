@@ -1,0 +1,14 @@
+# 本地骨架启动。配置外部服务后显式激活 dev。
+server:
+  address: 127.0.0.1
+spring:
+  autoconfigure:
+    exclude: org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+  flyway:
+    enabled: false
+management:
+  health:
+    redis:
+      enabled: false
+    rabbit:
+      enabled: false

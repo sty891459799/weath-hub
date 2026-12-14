@@ -1,0 +1,6 @@
+schema: spec-driven
+context: |
+  使用简体中文撰写变更文档，保留 OpenSpec 标准标题与 SHALL 等规范关键字。
+  技术路线见 TECHNICAL_PLAN.md。当前为个人本地学习项目，后续可能部署公网。
+  样例和测试仅用脱敏或模拟数据。金额采用 BigDecimal，交易必须可追溯。
+  涉及异步入账的变更须包含重复投递、人工确认和失败恢复场景。
