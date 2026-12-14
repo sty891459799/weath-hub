@@ -1,4 +1,4 @@
-package com.example.wealthserver;
+package com.wealthhub.wealthserver;
 
 import org.springframework.boot.SpringApplication;
 

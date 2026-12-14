@@ -1,68 +1,93 @@
-# WealthHub 个人资产管理系统 · V1 技术方案
+# WealthHub 后端技术栈与开发指南
 
-## 当前进度与启动
+[返回项目总览与 V1 功能规划](../README.md) · [Maven 依赖清单](pom.xml) · [启动类](src/main/java/com/wealthhub/wealthserver/WealthServerApplication.java)
 
-本仓库为 wealth-server，已有 Spring Boot 4.2.0 骨架和本地启动配置。以下业务均为规划。先做个人 PC Web，后续移动端复用 API。初期本地运行，无需云服务器。
+## 1. 先运行后端
 
-在 PowerShell 中进入本目录，确保 8080 空闲。
+安装 JDK 21，在仓库根目录打开 PowerShell。若终端未配置 JAVA_HOME，可先执行 `$env:JAVA_HOME = 'D:\javaDevelopment'`，路径以本机 JDK 为准。
 
 ~~~powershell
-$env:JAVA_HOME = 'D:\javaDevelopment'
-$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+Set-Location wealth-server
+.\mvnw.cmd -v
+.\mvnw.cmd test-compile
 .\mvnw.cmd spring-boot:run
 ~~~
 
-访问 http://127.0.0.1:8080/actuator/health 检查 status。默认 local 仅监听本机，关闭数据源自动配置、Flyway 迁移及 Redis、RabbitMQ 健康探测。UP 仅验证应用。根路径尚无业务页面，保留 Spring Security。IDEA 以 Maven 导入 pom.xml，重新加载全部 Maven 项目，项目及模块 SDK、编译目标均为 21。IDEA 与命令行不要同时占用 8080。
+启动后在另一个终端执行：
 
-## 架构与边界
+~~~powershell
+(Invoke-RestMethod http://127.0.0.1:8080/actuator/health).status
+~~~
 
-- 模块化单体，Java 21、Maven Wrapper、Spring MVC、Security 会话认证、Validation、Actuator。按业务分包，接口统一 /api/v1，DTO 与实体分离，OpenAPI 记录契约。权限按用户及账户校验。
-- MySQL 8.4、MyBatis-Plus、Flyway 管理账本与迁移。Redis 只缓存最新行情、汇总与任务进度。Spring Task 调度，RabbitMQ + Spring AMQP 处理异步任务。
-- Vue 3、TypeScript、Vite、Pinia、Router、Axios、Element Plus、ECharts、Decimal.js。WebSocket 接收供应商行情，SSE 合并推送前端。Python FastAPI + PaddleOCR 按需本地启动。
-- 后续在 deploy 中用 Docker Compose 管理 MySQL、Redis、RabbitMQ。新增 dev 环境，通过环境变量配置连接并启用迁移和健康检查。测试使用 Testcontainers，需要 Docker。公网部署前配置独立 prod、Nginx HTTPS、访问控制、加密备份与恢复演练。密钥、银行文件和真实资产均不得入库到 Git。
+预期返回 `UP`。按 Ctrl+C 停止。IDEA 中以 Maven 项目加载 pom.xml，选择 JDK 21，运行 WealthServerApplication。若提示端口占用，检查终端是否已有实例。
 
-## V1 功能与流程
+[application.yaml](src/main/resources/application.yaml) 将默认环境设为 local。[application-local.yaml](src/main/resources/application-local.yaml) 只监听 127.0.0.1，排除数据源自动配置，关闭 Flyway 迁移及 Redis、RabbitMQ 健康检查。因此 UP 只说明应用骨架可响应。test-compile 只编译主代码和测试代码，执行集成测试还需 Docker。
 
-| 模块 | 交付范围 |
-|---|---|
-| 账户 | 个人登录、平台、账户、原币现金、期初持仓、内转、出入金及实际换汇。人民币汇总，保留美元明细 |
-| 汇丰美股 | 买卖、费用税款、分红、拆合股、历史交易重放、余额与持仓对账 |
-| 支付宝基金 | 申购赎回、确认份额、分红再投、每日净值。QDII 分开记录净值日、公布时间和抓取时间 |
-| 招商银行 | 手动维护活期及定期存款、利息流水，现金不重复计入持仓 |
-| 分析 | 按平台、产品、币种汇总，展示当日、月度、年度损益，区分浮盈、已实现收益、股息、费用和汇兑损益 |
-| 运维 | 导入进度、失败重试、异常记录、Excel 导出、备份与恢复 |
+## 2. 当前工程已引入的技术
 
-### 汇丰历史单据
+| 技术 | 职责 | 学习重点 |
+| --- | --- | --- |
+| Java 21、[Maven Wrapper](.mvn/wrapper/maven-wrapper.properties) | 固定编译目标和 Maven 版本 | pom.xml 管理依赖，Wrapper 统一构建工具版本 |
+| Spring Boot 4.2.0、Spring MVC | 启动应用、接收 HTTP 请求并返回 JSON | 自动配置、依赖注入、请求映射 |
+| Spring Validation、Security | 校验请求、认证和访问控制 | 字段合法与用户有权访问是两项独立检查 |
+| MySQL Connector/J、Flyway | 连接数据库、按版本执行 SQL 迁移 | 驱动负责连接，迁移脚本记录表结构演变 |
+| Spring Data Redis | 读写缓存 | 过期、失效及缓存重建 |
+| Spring AMQP、RabbitMQ | 发送和消费消息 | 确认、重试、幂等与死信 |
+| Actuator、DevTools、Lombok | 健康检查、开发重启、编译期生成代码 | 区分运行期服务与编译期工具 |
+| Spring Boot Test、Testcontainers | 测试应用上下文，按需启动真实中间件容器 | 单元测试与集成测试的边界 |
 
-1. 文件受限保存。记录 SHA-256、账户、批次。消息仅携带 ID。先用 PDFBox 提取文字，图片或扫描页再走本地 OCR。按脱敏样本编写汇丰解析器。
-2. 提取参考号、行号、证券、方向、成交与交收日期、数量、单价、币种、成交额、费用税款和交收净额。核对量价乘积与含费净额。以账户、参考号及明细序号去重，疑似重复交人工。
-3. 人工确认后入账。识别可并发，同账户同证券按成交时间与成交序号重放，顺序不明先复核。以月结单对账，历史不全用期初持仓并标明覆盖期。纠错后重算受影响快照。
+以上依赖已在 POM 声明。当前尚未实现业务接口、正式用户认证、持仓表和消息消费者。
 
-### 行情与结算
+## 3. 接下来按业务引入
 
-- 统一供应商接口，先用模拟数据验证，优先试接 Alpaca。确认地区、覆盖、授权和延迟后启用。断线重连，HTTP 每 30–60 秒补偿。记录来源、时间、交易时段及陈旧状态，丢弃乱序旧价，前端每 1–3 秒合并刷新。
-- 股票按数量乘最新价估值，交易日按 America/New_York 和市场日历确定。正式收盘价齐备后结算；基金采用已公布净值，未更新时标注日期。时间戳用 UTC，默认上海时间展示。估值、日结、券商交收分别记录。
-- Java BigDecimal，金额及数量 DECIMAL(24,8)，汇率 DECIMAL(24,12)，API 传十进制字符串。移动加权平均成本含买入费用，卖出净收入减对应成本为已实现收益。浮盈为市值减剩余成本。费用只扣一次。
-- 同口径日损益 = 当前资产 − 期初资产 − 外部净流入。内部转账抵消。以交易时汇率和估值汇率区分价格及汇兑损益。缺价格或汇率时标记待补，不按零结算。启动时补齐关机期间缺失交易日，按账户、市场和日期幂等写入。
+| 阶段 | 技术选择 | 用途 |
+| --- | --- | --- |
+| 账本 | MySQL 8.4、MyBatis-Plus、Spring 事务 | Mapper 执行 SQL，Service 定义一笔交易的事务边界 |
+| 接口 | Springdoc OpenAPI、MapStruct | 生成接口文档，转换请求、持久化对象和响应模型 |
+| 导入 | PDFBox、FastAPI + PaddleOCR、Apache POI | 提取文字、识别扫描件、处理 Excel。Java 负责校验及入账 |
+| 行情 | RestClient、WebSocket 客户端、SSE | HTTP 补取数据，订阅上游行情，向浏览器单向推送 |
+| 结算 | Spring Task、Java Time、BigDecimal | 调度、跨时区处理、十进制精确计算 |
+| 联调 | Docker Compose、独立 dev 环境 | 管理 MySQL、Redis、RabbitMQ，通过环境变量传入连接信息，启用迁移及健康检查 |
 
-### 数据与异步任务
+行情先实现模拟供应商，再验证 Alpaca 的访问、覆盖和授权。Kafka 放到有历史行情回放需求时评估。
 
-- 主数据为 sys_user、platform、account、asset、holding。账本含 trade_record、trade_fee、cash_flow、dividend_record、corporate_action、exchange_record。
-- 定价及结算使用 stock_daily_price、fund_nav、exchange_rate、market_calendar、settlement_record、asset_snapshot、holding_snapshot。
-- 导入使用 import_batch、import_document、ocr_result、trade_import_detail、reconciliation_record。保留原始单据到交易的追溯关系。
-- 交易、余额、当前持仓与 mq_outbox_event 同事务提交。按 document、trade、market、settlement 路由到 OCR、解析、重算、对账、日结与快照队列。持久化、发布确认及退回处理，消费事务内用 mq_consume_record 按消息与消费者去重，提交后 ACK。暂时错误限次退避重试，死信留待检查。
+## 4. 从一次买入理解后端分层
 
-## 迭代与验收
+以下是计划实现的调用链，用于指导代码组织。初期保留单个 Maven 应用，按业务分包。
 
-1. 基础环境及账本。验证买卖费用、部分卖出、内部转账与事务回滚。
-2. OCR 及消息队列。用脱敏样本验证金额异常拦截、人工确认、重复上传和重复投递只入账一次。
-3. 行情与日结。验证断线恢复、旧行情、夏令时、QDII 延迟、汇率变化和关机补算。
-4. 资产汇总与备份。与汇丰月结单及基金持仓核对，清空缓存后可恢复汇总，完成数据库和文件恢复测试。
-5. V2 按需扩展 Kafka 行情回放、XIRR/TWR、股息目标、移动端和阿里云部署。
+~~~text
+POST /api/v1/trades
+  → Controller 接收请求 DTO，校验字段
+  → Service 检查账户归属和资金，开启事务
+  → Calculator 计算持仓数量、成本和费用
+  → Mapper 写入交易、资金流水、持仓和待发送事件
+  → 事务提交后返回响应 VO
+  → 后台投递事件，消费者异步更新统计
+~~~
 
-## OpenSpec 工作流
+DTO 描述接口输入，类似 TypeScript 中的请求类型。Java 还可以通过 Validation 在运行时拒绝非法值。VO 只返回调用方需要的字段，避免把数据库实体直接暴露给前端。
 
-在仓库根目录执行。脚本通过 npm 临时运行 Node 22 和固定版本 OpenSpec，首次需要联网。
+**为什么把事务放在 Service 层？** 一次买入包含扣款、登记交易和更新持仓。即使前两条 SQL 成功，第三条失败也必须一起回滚。单独给每个 Mapper 方法加事务无法保证整笔买入的一致性。
+
+## 5. 关键实现约定
+
+### 账本与计算
+
+- 以 trade_record 和 cash_flow 为依据，holding 保存当前持仓。买入费用计入移动加权平均成本，卖出净收入减对应成本得到已实现收益。费用只扣一次。计算器保持纯 Java，便于用 JUnit 测试。
+- 金额和数量用 DECIMAL(24,8)，汇率用 DECIMAL(24,12)。Java 从十进制字符串构造 BigDecimal，除法显式指定精度和舍入规则。API 以字符串传输金额。
+- 时间戳使用 UTC，美股按 America/New_York 交易日历结算，展示默认 Asia/Shanghai。区分成交日、交收日、净值日与发布时间。
+- 行情缓存记录来源与时间，拒绝倒序覆盖。日行情和汇率落库。按账户、市场、交易日幂等写入快照，纠错后从受影响日期重算。
+
+### 导入与消息可靠性
+
+- 原件保存在仓库外的受限目录，消息只传任务与文件 ID。用文件 SHA-256 查重，按账户、交易参考号和明细序号识别重复交易。保留单据、识别结果、人工确认和正式交易的关联。
+- OCR 可并行。同一账户同一证券按成交时间和顺序重放，顺序不明时先复核。禁止未经确认的识别结果直接扣款。
+- 业务数据和待投递事件写入同一事务。后台读取 mq_outbox_event，处理发布确认和不可路由消息。消费者以消息 ID 和消费者名去重，消费记录与业务更新一起提交后再 ACK。暂时故障限次退避重试，失败进入死信，金额异常交人工复核。
+- 账户访问按用户归属校验，日志脱敏。数据库密码、行情密钥和原始交易单不写入版本库。
+
+## 6. OpenSpec 工作流
+
+在 wealth-server 目录执行。脚本通过 npm 临时使用 Node 22 和固定版本的 OpenSpec，首次运行需要联网。
 
 ~~~powershell
 .\openspec.ps1 list --specs
@@ -71,4 +96,4 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 .\openspec.ps1 validate --all --strict
 ~~~
 
-先在 openspec/changes 编写提案、设计、增量规范和任务，按场景测试通过后归档到 openspec/specs。当前基线仅覆盖本地启动。
+第二条命令会创建示例变更，仅在开始开发该功能时执行。先在 openspec/changes 编写提案、设计、增量规范和任务，通过场景测试后归档。现有行为参见[本地启动规范](openspec/specs/local-startup/spec.md)。
