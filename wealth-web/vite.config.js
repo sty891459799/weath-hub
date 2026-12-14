@@ -4,4 +4,19 @@ import vue from '@vitejs/plugin-vue'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [vue()],
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:8080',
+        configure(proxy) {
+          // 登录由页面处理，保留 401 状态，避免浏览器弹出原生认证框。
+          proxy.on('proxyRes', (response, request) => {
+            if (request.url.startsWith('/api/v1/auth/')) {
+              delete response.headers['www-authenticate']
+            }
+          })
+        },
+      },
+    },
+  },
 })
