@@ -1,4 +1,5 @@
 <script setup>
+import * as auth from '../api/auth'
 import { onMounted, reactive, ref } from 'vue'
 import { ElButton, ElForm, ElFormItem, ElInput } from 'element-plus'
 import 'element-plus/es/components/form/style/css'
@@ -15,52 +16,23 @@ const message = ref('')
 const user = ref('')
 const busy = ref(false)
 const checking = ref(true)
-const api = '/api/v1/auth'
 
-async function request(path, options) {
-  const response = await fetch(api + path, { ...options, headers: { 'X-Requested-With': 'XMLHttpRequest', ...options?.headers }, signal: AbortSignal.timeout(10000) })
-  if (response.status >= 500) throw new Error('服务不可用，请检查后端和数据库连接。')
-  return response
-}
-
-async function refresh() {
-  const res = await request('/me')
-  if (res.status === 401) { user.value = ''; return }
-  if (!res.ok || !res.headers.get('content-type')?.includes('application/json'))
-    throw new Error('请检查后端是否启用了 dev 环境。')
-  user.value = (await res.json()).username
-}
-
-async function restore() {
-  if (busy.value) return
-  try { await refresh() }
-  catch (error) { message.value = error.message }
+onMounted(async () => {
+  try {
+    user.value = await auth.restoreUser()
+  } catch (error) { message.value = error.message }
   finally { checking.value = false }
-}
-onMounted(restore)
-
-
-// 登录和退出会改变会话，每次写请求前获取当前会话的令牌。
-async function post(path, body) {
-  const csrf = await request('/csrf')
-  if (!csrf.ok || !csrf.headers.get('content-type')?.includes('application/json'))
-    throw new Error('无法获取登录令牌，请检查 dev 环境。')
-  const { headerName, token } = await csrf.json()
-  const res = await request(path, { method: 'POST', headers: { [headerName]: token }, body })
-  if (res.status === 401) throw new Error('账号或密码错误，或账号不可用。')
-  if (res.status !== 204) throw new Error('会话已变化，请刷新后重试。')
-}
+})
 
 async function submit() {
   if (busy.value || !await form.value.validate().catch(() => false)) return
   busy.value = true
   message.value = ''
   try {
-    await post('/login', new URLSearchParams({
+    user.value = await auth.login({
       username: credentials.account.trim(), password: credentials.password,
-    }))
+    })
     credentials.password = ''
-    await refresh()
   } catch (error) { message.value = error.message }
   finally { busy.value = false }
 }
@@ -68,12 +40,13 @@ async function submit() {
 async function logout() {
   busy.value = true
   message.value = ''
-  try {
-    await post('/logout')
+  try { await auth.logout() }
+  catch { message.value = '本地已退出，服务端撤销状态未确认。' }
+  finally {
     user.value = ''
     credentials.account = ''
-  } catch (error) { message.value = error.message }
-  finally { busy.value = false }
+    busy.value = false
+  }
 }
 </script>
 
