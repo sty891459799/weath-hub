@@ -3,3 +3,8 @@ spring:
     name: wealth-server
   profiles:
     default: local
+  config:
+    # 支持从仓库根目录或后端目录启动
+    import:
+      - optional:file:./wealth-server/config/application-secret.yaml
+      - optional:file:./config/application-secret.yaml

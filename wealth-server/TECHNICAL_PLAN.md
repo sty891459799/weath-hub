@@ -21,7 +21,7 @@ Set-Location wealth-server
 
 预期返回 `UP`。按 Ctrl+C 停止。IDEA 中以 Maven 项目加载 pom.xml，选择 JDK 21，运行 WealthServerApplication。若提示端口占用，检查终端是否已有实例。
 
-[application.yaml](src/main/resources/application.yaml) 将默认环境设为 local。[application-local.yaml](src/main/resources/application-local.yaml) 只监听 127.0.0.1，排除数据源自动配置，关闭 Flyway 迁移及 Redis、RabbitMQ 健康检查。因此 UP 只说明应用骨架可响应。test-compile 只编译主代码和测试代码，执行集成测试还需 Docker。
+[application.yaml](src/main/resources/application.yaml) 将默认环境设为 local。[application-local.yaml](src/main/resources/application-local.yaml) 只监听 127.0.0.1，排除数据源自动配置，关闭 Redis、RabbitMQ 健康检查。因此 UP 只说明应用骨架可响应。test-compile 只编译主代码和测试代码，执行集成测试还需 Docker。
 
 ## 2. 当前工程已引入的技术
 
@@ -30,7 +30,7 @@ Set-Location wealth-server
 | Java 21、[Maven Wrapper](.mvn/wrapper/maven-wrapper.properties) | 固定编译目标和 Maven 版本 | pom.xml 管理依赖，Wrapper 统一构建工具版本 |
 | Spring Boot 4.2.0、Spring MVC | 启动应用、接收 HTTP 请求并返回 JSON | 自动配置、依赖注入、请求映射 |
 | Spring Validation、Security | 校验请求、认证和访问控制 | 字段合法与用户有权访问是两项独立检查 |
-| MySQL Connector/J、Flyway | 连接数据库、按版本执行 SQL 迁移 | 驱动负责连接，迁移脚本记录表结构演变 |
+| MySQL Connector/J、MyBatis-Plus 3.5.19 | SysUserMapper 按用户名查询，底层经 JDBC 连接 MySQL | 在 DBeaver 手动执行 [SQL 脚本](sql/)，由 Git 管理版本 |
 | Spring Data Redis | 读写缓存 | 过期、失效及缓存重建 |
 | Spring AMQP、RabbitMQ | 发送和消费消息 | 确认、重试、幂等与死信 |
 | Actuator、DevTools、Lombok | 健康检查、开发重启、编译期生成代码 | 区分运行期服务与编译期工具 |
@@ -42,12 +42,12 @@ Set-Location wealth-server
 
 | 阶段 | 技术选择 | 用途 |
 | --- | --- | --- |
-| 账本 | MySQL 8.4、MyBatis-Plus、Spring 事务 | Mapper 执行 SQL，Service 定义一笔交易的事务边界 |
+| 账本 | MySQL、Spring 事务 | Mapper 执行 SQL，Service 定义一笔交易的事务边界 |
 | 接口 | Springdoc OpenAPI、MapStruct | 生成接口文档，转换请求、持久化对象和响应模型 |
 | 导入 | PDFBox、FastAPI + PaddleOCR、Apache POI | 提取文字、识别扫描件、处理 Excel。Java 负责校验及入账 |
 | 行情 | RestClient、WebSocket 客户端、SSE | HTTP 补取数据，订阅上游行情，向浏览器单向推送 |
 | 结算 | Spring Task、Java Time、BigDecimal | 调度、跨时区处理、十进制精确计算 |
-| 联调 | Docker Compose、独立 dev 环境 | 管理 MySQL、Redis、RabbitMQ，通过环境变量传入连接信息，启用迁移及健康检查 |
+| 联调 | Docker Compose、独立 dev 环境 | 管理 MySQL、Redis、RabbitMQ，通过环境变量传入连接信息，启用健康检查 |
 
 行情先实现模拟供应商，再验证 Alpaca 的访问、覆盖和授权。Kafka 放到有历史行情回放需求时评估。
 

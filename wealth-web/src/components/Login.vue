@@ -89,4 +89,5 @@ h1 { margin: 0 0 36px; font-size: 36px; line-height: 1.25; }
 .login :deep(.el-input__wrapper) { min-height: 52px; font-size: 16px; }
 .login .el-button { width: 100%; height: 52px; font-size: 18px; font-weight: 700; }
 p { margin: 14px 0 0; min-height: 22px; font-size: 14px; color: #526078; }
+.login p[role="status"] { color: var(--el-color-danger); }
 </style>
