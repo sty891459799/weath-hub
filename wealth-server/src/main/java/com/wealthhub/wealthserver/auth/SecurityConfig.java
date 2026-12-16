@@ -3,7 +3,6 @@ package com.wealthhub.wealthserver.auth;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.*;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -22,22 +21,6 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
-    // 只按用户名查库。密码校验及禁用状态检查交给 Spring Security。
-    @Bean
-    UserDetailsService users(JdbcClient jdbc) {
-        return username -> jdbc.sql("""
-                SELECT username, password_hash, enabled FROM sys_user
-                WHERE username = :name
-                """)
-            .param("name", username)
-            .query((rs, row) -> User.withUsername(rs.getString("username"))
-                .password(rs.getString("password_hash"))
-                .disabled(!rs.getBoolean("enabled"))
-                .roles("USER").build())
-            .optional()
-            .orElseThrow(() -> new UsernameNotFoundException("账号或密码错误"));
-    }
-
     @Bean
     AuthenticationManager manager(UserDetailsService users, BCryptPasswordEncoder encoder) {
         var provider = new DaoAuthenticationProvider(users);
@@ -53,7 +36,7 @@ public class SecurityConfig {
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .logout(logout -> logout.disable())
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/register").permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(resource -> resource.jwt(Customizer.withDefaults()))

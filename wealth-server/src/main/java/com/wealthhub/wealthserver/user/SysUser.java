@@ -12,6 +12,7 @@ public class SysUser {
     @TableId(type = IdType.AUTO)
     private Long id;
     private String username;
+    private String email;
     @TableField("password_hash")
     private String passwordHash;
     private Boolean enabled;
