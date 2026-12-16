@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@element-plus/icons-vue':
+        specifier: ^2.3.2
+        version: 2.3.2(vue@3.5.47)
       axios:
         specifier: ^1.22.0
         version: 1.22.0
@@ -17,6 +20,9 @@ importers:
       vue:
         specifier: ^3.5.13
         version: 3.5.47
+      vue-router:
+        specifier: ^4.6.5
+        version: 4.6.5(vue@3.5.47)
     devDependencies:
       '@vitejs/plugin-vue':
         specifier: ^5.2.3
@@ -398,6 +404,9 @@ packages:
   '@vue/compiler-ssr@3.5.47':
     resolution: {integrity: sha512-7Ck+2eIkftCCw/07GaGJhPoH5UB2GLmP4XQz5BjyVyuL0CEKw0WQvLVb0iTdhMsSdcvcWfKTC+/Tf/NJGOa27w==}
 
+  '@vue/devtools-api@6.6.4':
+    resolution: {integrity: sha512-sGhTPMuXqZ1rVOk32RylztWkfXTRhuS7vgAKv0zjqk8gbsHkJ7xfFf+jbySxt7tWObEJwyKaHMikV/WGDiQm8g==}
+
   '@vue/reactivity@3.5.47':
     resolution: {integrity: sha512-6iuspHOyn9yenqhwELQiOeBa+JX3bpLVadwg8cwNkslqcOJZHuSUsbF7EUw92nV4ifKjZzF78EQnLThHwOnfAA==}
 
@@ -673,6 +682,11 @@ packages:
   vue-component-type-helpers@3.4.1:
     resolution: {integrity: sha512-kQnhP/qB9F6tWk3vzGXXXYFBbLSDn8KGM+V1TkxzCPJCdcXyArxKUpcJwFoUDUzJ6fnBoXlcxX+RYPeNupQeBg==}
 
+  vue-router@4.6.5:
+    resolution: {integrity: sha512-HBoGqixpB2ej1kI17NotdOatUdKIsi3yfOQ5vhwAhcoHk90+JtwtIy7MEeOqdPi1+npmQVMEu5F+Hvw+3TU48w==}
+    peerDependencies:
+      vue: ^3.5.0
+
   vue@3.5.47:
     resolution: {integrity: sha512-eb2WX28Y895u9wSVVDXr5pvipHb3U8wSvYqoT5UUqG5idmNjT169BDnhigOfkEP+zI6nDVnhHqZgrERpJ90M0w==}
     peerDependencies:
@@ -917,6 +931,8 @@ snapshots:
     dependencies:
       '@vue/compiler-dom': 3.5.47
       '@vue/shared': 3.5.47
+
+  '@vue/devtools-api@6.6.4': {}
 
   '@vue/reactivity@3.5.47':
     dependencies:
@@ -1213,6 +1229,11 @@ snapshots:
       fsevents: 2.3.3
 
   vue-component-type-helpers@3.4.1: {}
+
+  vue-router@4.6.5(vue@3.5.47):
+    dependencies:
+      '@vue/devtools-api': 6.6.4
+      vue: 3.5.47
 
   vue@3.5.47:
     dependencies:

@@ -17,7 +17,7 @@ const slides = [
   <aside aria-label="WealthHub 功能展示">
     <ElCarousel height="100%" :interval="5000" trigger="click" arrow="never">
       <ElCarouselItem v-for="slide in slides" :key="slide.src">
-        <img :src="slide.src" :alt="slide.alt" />
+        <img :src="slide.src" :alt="slide.alt" :class="{ overview: slide.src === overview }" />
       </ElCarouselItem>
     </ElCarousel>
   </aside>
@@ -33,6 +33,16 @@ img {
   height: 100%;
   object-fit: contain;
   object-position: center bottom;
+}
+/* 让裁剪比例相对原图计算，隐藏顶部残留的浅色条。 */
+.overview {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  clip-path: inset(2% 0 0);
 }
 aside :deep(.el-carousel__indicators) { left: 10%; transform: none; bottom: 6%; }
 aside :deep(.el-carousel__button) { background: #073d32; border-radius: 6px; height: 4px; width: 24px; }

@@ -1,5 +1,11 @@
 import http, { token } from './http'
 
+export async function register(details) {
+  const result = await http.post('/auth/register', details, { skipAuth: true })
+  if (result?.code !== 201) throw new Error(result?.message || '注册响应格式异常。')
+  return result.message
+}
+
 export async function login(credentials) {
   const result = await http.post('/auth/login', credentials, { skipAuth: true })
   if (!result?.accessToken || !result.username) throw new Error('登录响应格式异常。')

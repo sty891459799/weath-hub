@@ -4,13 +4,13 @@ body {
   color: #101113;
   font-family: Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
-#app {
+.auth-page {
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
   grid-template-columns: 54% 46%;
 }
-main {
+.auth-page main {
   min-width: 0;
   display: grid;
   grid-template-rows: auto 1fr;
@@ -18,7 +18,7 @@ main {
   align-items: center;
   padding: 0 8% clamp(32px, 8vh, 90px);
 }
-header {
+.auth-page header {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -28,11 +28,13 @@ header {
   letter-spacing: -.7px;
 }
 @media (max-width: 800px) {
-  #app { grid-template-columns: 100%; grid-template-rows: min(78vw, 36dvh) 1fr; }
-  main { padding: 0 24px 12px; }
-  header { height: 72px; }
+  .auth-page { grid-template-columns: 100%; grid-template-rows: min(78vw, 36dvh) 1fr; }
+  .auth-page main { padding: 0 24px 12px; }
+  .auth-page header { height: 72px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  main { animation: enter .45s ease-out; }
+  .auth-page main { animation: enter .45s ease-out; }
 }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
+.auth-page main { position: relative; }
+
