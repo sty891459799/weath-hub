@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { ElButton, ElPopover, ElSwitch } from 'element-plus'
 import 'element-plus/es/components/button/style/css'
 import 'element-plus/es/components/input/style/css'
@@ -9,6 +9,7 @@ import MarketSearch from '../components/MarketSearch.vue'
 import { UserFilled, SwitchButton, View, Hide } from '@element-plus/icons-vue'
 import router, { username, notice } from '../router'
 import { logout } from '../api/auth'
+import http from '../api/http'
 
 const stocks = [
   ['AAPL','苹果公司','332.66',-0.02], ['AMD','超威半导体','412.90',1.08],
@@ -19,20 +20,15 @@ const stocks = [
   ['SGOV','美国短期国债 ETF','100.57',0.01], ['TSLA','特斯拉','365.45',0.79],
 ]
 const indices = [
-  ['000001.SH','上证指数','3,250.00',0.38],
-  ['000300.SH','沪深300','3,900.00',0.61],
-  ['SPX','标普500','5,800.00',-0.22],
-  ['NDX','纳斯达克100','20,100.00',0.85],
 ]
 const funds = [
   stocks.find(([code]) => code === 'SGOV'),
-  ['510300.SH','华泰柏瑞沪深300 ETF','3.93',0.58],
-  ['0P0000YQUM.FUND','嘉实美国成长股票（QDII）人民币','2.3014',0.31],
-  ['0P0000YQUN.FUND','嘉实美国成长股票（QDII）美元现汇','0.3271',0.32],
+  ['000043.FUND','嘉实美国成长股票（QDII）人民币','2.3014',0.31],
+  ['000044.FUND','嘉实美国成长股票（QDII）美元现汇','0.3271',0.32],
 ]
 const groups = { 股票: stocks.filter(row => !funds.includes(row)), 指数: indices, 基金: funds }
 const universe = Object.values(groups).flat()
-const periods = ['1日','1周','1个月','3个月','年初至今','1年','5年','最长']
+const periods = ['近5条','近22条','近66条','近252条']
 const period = ref(0)
 const selected = shallowRef(null)
 const dark = ref(localStorage.getItem('wealth.theme') !== 'light')
@@ -40,15 +36,44 @@ const hidden = ref(false)
 const busy = ref(false)
 const title = ref('投资组合')
 const tabs = ['投资组合','股息','自选']
+const history = ref([])
+const historyStatus = ref('')
+const chartPoints = computed(() => {
+  const values = history.value.map(row => Number(row.value))
+  if (!values.length) return selected.value ? '' : '0,50 100,50'
+  if (values.length === 1) return '0,50 100,50'
+  const low = Math.min(...values)
+  const span = Math.max(...values) - low
+  return values.map((value, i) =>
+    (i * 100 / (values.length - 1)) + ',' + (span ? 92 - 84 * (value - low) / span : 50)
+  ).join(' ')
+})
 const price = computed(() => {
   if (!selected.value) return 'HK$0.00'
-  const [code, , value] = selected.value
-  if (indices.includes(selected.value)) return value + ' 点'
-  if (code.endsWith('.FUND')) return '净值 ' + value
-  return (code.endsWith('.SH') ? '¥' : '$') + value
+  const last = history.value.at(-1)
+  if (!last) return '—'
+  return (selected.value[0].endsWith('.FUND') ? '净值 ' : '$') + last.value
 })
-const change = computed(() => selected.value?.[3] ?? 0)
-
+watch([selected, period], async ([item, range], _, onCleanup) => {
+  history.value = []
+  historyStatus.value = ''
+  if (!item) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  historyStatus.value = '正在加载…'
+  try {
+    const data = await http.get('/market/history', {
+      params: { symbol: item[0], limit: [5, 22, 66, 252][range] },
+      signal: controller.signal,
+      timeout: 18000,
+    })
+    if (controller.signal.aborted) return
+    history.value = data
+    historyStatus.value = data.length ? '截至 ' + data.at(-1).date : '暂无数据'
+  } catch (error) {
+    if (!controller.signal.aborted) historyStatus.value = error.message
+  }
+}, { flush: 'sync' })
 function selectTab(tab) {
   title.value = tab
   selected.value = tab === '自选' ? stocks[0] : null
@@ -96,13 +121,12 @@ async function signOut() {
         <div class="balance">{{ hidden ? '••••••' : price }}
           <button :aria-label="hidden ? '显示金额' : '隐藏金额'" @click="hidden = !hidden"><component :is="hidden ? Hide : View" width="21" /></button>
         </div>
-        <p v-if="selected" :class="{ down: change < 0 }" class="rate">示例涨跌 {{ change > 0 ? '+' : '' }}{{ change.toFixed(2) }}%</p>
-        <p v-else>{{ title === '股息' ? '累计股息' : '总资产' }} · 暂无{{ title === '股息' ? '分红' : '持仓' }}数据</p>
-        <div class="chart" :class="{ down: change < 0 }">
+        <p v-if="!selected">{{ title === '股息' ? '累计股息' : '总资产' }} · 暂无{{ title === '股息' ? '分红' : '持仓' }}数据</p>
+        <div class="chart">
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" :aria-label="periods[period] + '走势'">
-            <polyline :points="points(selected, period)" vector-effect="non-scaling-stroke" />
+            <polyline :points="chartPoints" vector-effect="non-scaling-stroke" />
           </svg>
-          <small>{{ periods[period] }} · {{ selected ? '示例走势' : '暂无记录' }}</small>
+          <small>{{ periods[period] }} · {{ selected ? historyStatus : '暂无记录' }}</small>
         </div>
         <nav class="ranges"><button v-for="(item,i) in periods" :key="item" :class="{ active: period === i }" @click="period = i">{{ item }}</button></nav>
         <div class="summary">
@@ -178,5 +202,6 @@ small { display: block; font-size: 12px; font-weight: normal; margin-top: 3px; }
   header { flex-wrap: wrap; gap: 14px; }
 }
 </style>
+
 
 
