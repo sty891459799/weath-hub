@@ -1,11 +1,12 @@
 <script setup>
 import { computed, ref, shallowRef } from 'vue'
-import { ElButton, ElInput, ElPopover, ElSwitch } from 'element-plus'
+import { ElButton, ElPopover, ElSwitch } from 'element-plus'
 import 'element-plus/es/components/button/style/css'
 import 'element-plus/es/components/input/style/css'
 import 'element-plus/es/components/popover/style/css'
 import 'element-plus/es/components/switch/style/css'
-import { Search, UserFilled, SwitchButton, View, Hide } from '@element-plus/icons-vue'
+import MarketSearch from '../components/MarketSearch.vue'
+import { UserFilled, SwitchButton, View, Hide } from '@element-plus/icons-vue'
 import router, { username, notice } from '../router'
 import { logout } from '../api/auth'
 
@@ -15,11 +16,22 @@ const stocks = [
   ['COST','好市多','1,041.00',0.43], ['META','Meta Platforms','663.20',0.62],
   ['MSFT','微软','430.85',0.62], ['NVDA','英伟达','124.10',0.39],
   ['ORCL','甲骨文','101.42',2.86], ['OXY','西方石油','49.19',0.12],
-  ['SGOV','美国短期国债','100.57',0.01], ['TSLA','特斯拉','365.45',0.79],
+  ['SGOV','美国短期国债 ETF','100.57',0.01], ['TSLA','特斯拉','365.45',0.79],
 ]
-const query = ref('')
-const filtered = computed(() => stocks.filter(([symbol,name]) =>
-  (symbol + name).toLowerCase().includes(query.value.trim().toLowerCase())))
+const indices = [
+  ['000001.SH','上证指数','3,250.00',0.38],
+  ['000300.SH','沪深300','3,900.00',0.61],
+  ['SPX','标普500','5,800.00',-0.22],
+  ['NDX','纳斯达克100','20,100.00',0.85],
+]
+const funds = [
+  stocks.find(([code]) => code === 'SGOV'),
+  ['510300.SH','华泰柏瑞沪深300 ETF','3.93',0.58],
+  ['0P0000YQUM.FUND','嘉实美国成长股票（QDII）人民币','2.3014',0.31],
+  ['0P0000YQUN.FUND','嘉实美国成长股票（QDII）美元现汇','0.3271',0.32],
+]
+const groups = { 股票: stocks.filter(row => !funds.includes(row)), 指数: indices, 基金: funds }
+const universe = Object.values(groups).flat()
 const periods = ['1日','1周','1个月','3个月','年初至今','1年','5年','最长']
 const period = ref(0)
 const selected = shallowRef(null)
@@ -28,7 +40,13 @@ const hidden = ref(false)
 const busy = ref(false)
 const title = ref('投资组合')
 const tabs = ['投资组合','股息','自选']
-const price = computed(() => selected.value ? '$' + selected.value[2] : 'HK$0.00')
+const price = computed(() => {
+  if (!selected.value) return 'HK$0.00'
+  const [code, , value] = selected.value
+  if (indices.includes(selected.value)) return value + ' 点'
+  if (code.endsWith('.FUND')) return '净值 ' + value
+  return (code.endsWith('.SH') ? '¥' : '$') + value
+})
 const change = computed(() => selected.value?.[3] ?? 0)
 
 function selectTab(tab) {
@@ -44,7 +62,7 @@ function selectStock(stock) {
 // 仅用于展示的走势，未接入行情服务。
 function points(stock, range = 0) {
   if (!stock) return '0,50 100,50'
-  const seed = stocks.indexOf(stock) + 1 + range * 13
+  const seed = universe.indexOf(stock) + 1 + range * 13
   return Array.from({ length: 81 }, (_, i) => {
     const y = 50 + (40-i)*Math.sign(stock[3])*0.56 + 12*Math.sin(i/6+seed) +
       7*Math.cos(i/2+seed) + 6*Math.sin(i*seed*3.7)
@@ -63,7 +81,7 @@ async function signOut() {
   <div class="home" :class="{ light: !dark }">
     <header>
       <button class="brand" @click="selectTab(tabs[0])"><img src="/wealth.svg" width="34" />WealthHub</button>
-      <ElInput v-model="query" clearable :prefix-icon="Search" placeholder="搜索自选代码或公司" @keyup.enter="filtered.length && selectStock(filtered[0])" />
+      <MarketSearch :groups="groups" @select="selectStock" />
       <ElPopover trigger="click" placement="bottom-end" :width="264" :show-arrow="false" :teleported="false" popper-class="profile">
         <template #reference><ElButton circle :icon="UserFilled" aria-label="账户菜单" /></template>
         <strong>{{ username }}</strong>
@@ -78,7 +96,7 @@ async function signOut() {
         <div class="balance">{{ hidden ? '••••••' : price }}
           <button :aria-label="hidden ? '显示金额' : '隐藏金额'" @click="hidden = !hidden"><component :is="hidden ? Hide : View" width="21" /></button>
         </div>
-        <p v-if="selected" :class="{ down: change < 0 }" class="rate">今日 {{ change > 0 ? '+' : '' }}{{ change.toFixed(2) }}%</p>
+        <p v-if="selected" :class="{ down: change < 0 }" class="rate">示例涨跌 {{ change > 0 ? '+' : '' }}{{ change.toFixed(2) }}%</p>
         <p v-else>{{ title === '股息' ? '累计股息' : '总资产' }} · 暂无{{ title === '股息' ? '分红' : '持仓' }}数据</p>
         <div class="chart" :class="{ down: change < 0 }">
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" :aria-label="periods[period] + '走势'">
@@ -93,12 +111,12 @@ async function signOut() {
       </section>
       <aside>
         <h2>自选列表 <small>示例数据</small></h2>
-        <button v-for="stock in filtered" :key="stock[0]" :class="{ active: selected?.[0] === stock[0], down: stock[3] < 0 }" @click="selectStock(stock)">
+        <button v-for="stock in stocks" :key="stock[0]" :class="{ active: selected?.[0] === stock[0], down: stock[3] < 0 }" @click="selectStock(stock)">
           <span>{{ stock[0] }}<small>{{ stock[1] }}</small></span>
           <svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline :points="points(stock)" vector-effect="non-scaling-stroke" /></svg>
           <span>${{ stock[2] }}<small class="rate">{{ stock[3] > 0 ? '+' : '' }}{{ stock[3].toFixed(2) }}%</small></span>
         </button>
-        <p v-if="!filtered.length">未找到匹配的自选标的</p>
+
       </aside>
     </main>
   </div>
@@ -121,9 +139,6 @@ header, nav, .brand, .balance, h2, label { display: flex; align-items: center; }
 header { justify-content: space-between; padding: 18px 3%; position: relative; }
 .brand { gap: 8px; font-weight: 700; font-size: 20px; }
 .home:not(.light) img { filter: invert(1); }
-header .el-input { position: absolute; left: 50%; transform: translateX(-50%); width: min(37%,450px); --el-input-text-color: var(--ink); }
-header :deep(.el-input__wrapper) { background: var(--hover); border-radius: 30px; padding: 0 18px; height: 42px; box-shadow: none; }
-header :deep(.el-input__wrapper.is-focus) { box-shadow: inset 0 0 0 1px var(--trend); }
 header .el-button { width: 42px; height: 42px; background: #475569; border: none; color: white; font-size: 22px; }
 header :deep(.profile) { background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 0; }
 strong, label, header :deep(.profile button) { padding: 15px 20px; display: flex; gap: 10px; align-items: center; overflow-wrap: anywhere; }
@@ -161,7 +176,7 @@ small { display: block; font-size: 12px; font-weight: normal; margin-top: 3px; }
   b { font-size: 14px; }
   .ranges button { padding: 7px 5px; font-size: 12px; }
   header { flex-wrap: wrap; gap: 14px; }
-  header .el-input { position: static; transform: none; order: 3; width: 100%; }
 }
 </style>
+
 
