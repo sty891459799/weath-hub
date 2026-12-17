@@ -37,7 +37,8 @@ public class HistoryController {
                 : Files.isRegularFile(localPython) ? localPython.toAbsolutePath().toString() : "python";
     }
 
-    record Point(String date, BigDecimal value) {}
+    record Point(String date, BigDecimal value, BigDecimal open, BigDecimal high, BigDecimal low,
+                 BigDecimal close, BigDecimal volume) {}
 
     @GetMapping("/history")
     List<Point> history(@RequestParam String symbol, @RequestParam(defaultValue = "22") int limit)
@@ -61,17 +62,25 @@ public class HistoryController {
             var body = json.readTree(response.body());
             var values = body.path("values");
             if (!values.isArray()) throw unavailable();
-            var points = new ArrayList<Point>();
-            for (JsonNode row : values) {
-                points.add(new Point(row.path("datetime").asText(), new BigDecimal(row.path("close").asText())));
-            }
-            points.sort(Comparator.comparing(Point::date));
-            return points;
-        } catch (IOException | IllegalArgumentException ex) {
+            return parseBars(values);
+        } catch (IOException | java.time.format.DateTimeParseException | IllegalArgumentException ex) {
             throw unavailable();
         }
     }
 
+    static List<Point> parseBars(JsonNode values) {
+        var points = new ArrayList<Point>();
+        for (JsonNode row : values) {
+            var close = new BigDecimal(row.path("close").asText());
+            var volume = row.path("volume");
+            points.add(new Point(LocalDate.parse(row.path("datetime").asText()).toString(), close,
+                    new BigDecimal(row.path("open").asText()), new BigDecimal(row.path("high").asText()),
+                    new BigDecimal(row.path("low").asText()), close,
+                    volume.isMissingNode() || volume.isNull() ? null : new BigDecimal(volume.asText())));
+        }
+        points.sort(Comparator.comparing(Point::date));
+        return points;
+    }
     private List<Point> fund(String symbol, int limit) throws IOException, InterruptedException {
         var output = Files.createTempFile("wealth-nav-", ".json");
         try {
@@ -97,4 +106,5 @@ public class HistoryController {
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "数据源暂不可用，或当前套餐不支持该标的。");
     }
 }
+
 

@@ -8,8 +8,9 @@ export const notice = ref('')
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/login', component: () => import('./views/Auth.vue') },
-    { path: '/home', component: () => import('./views/Home.vue') },
+    { path: '/login', name: 'login', component: () => import('./views/Auth.vue') },
+    { path: '/home', name: 'home', component: () => import('./views/Home.vue') },
+    { path: '/market/:type(stock|index|fund)/:symbol', name: 'market-detail', component: () => import('./views/MarketDetail.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/home' },
   ],
 })
@@ -17,7 +18,7 @@ const router = createRouter({
 setSessionExpiredHandler(message => {
   username.value = ''
   notice.value = message
-  if (router.currentRoute.value.path === '/home') void router.replace('/login')
+  if (router.currentRoute.value.name !== 'login') void router.replace('/login')
 })
 
 router.beforeEach(async to => {
@@ -26,10 +27,10 @@ router.beforeEach(async to => {
     try { username.value = await restoreUser() }
     catch (error) { notice.value = error.message }
   }
-  const path = username.value ? '/home' : '/login'
-  if (to.path !== path) return path
+  if (!username.value && to.name !== 'login') return { name: 'login' }
+  if (username.value && to.name === 'login') return { name: 'home' }
 })
 router.afterEach(to => {
-  document.title = (to.path === '/home' ? '首页' : '登录') + ' · WealthHub'
+  document.title = (to.name === 'market-detail' ? to.params.symbol : to.name === 'home' ? '首页' : '登录') + ' · WealthHub'
 })
 export default router

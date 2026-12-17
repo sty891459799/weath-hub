@@ -7,7 +7,7 @@ import 'element-plus/es/components/popover/style/css'
 import 'element-plus/es/components/switch/style/css'
 import StockLogo from '../components/StockLogo.vue'
 import MarketSearch from '../components/MarketSearch.vue'
-import { UserFilled, SwitchButton, View, Hide } from '@element-plus/icons-vue'
+import { UserFilled, SwitchButton, View, Hide, TrendCharts, Refresh } from '@element-plus/icons-vue'
 import router, { username, notice } from '../router'
 import { logout } from '../api/auth'
 import http from '../api/http'
@@ -87,6 +87,10 @@ function selectStock(stock) {
   selected.value = stock
   period.value = 0
 }
+function openMarketDetail(row) {
+  const [symbol, name, , , type = 'fund'] = row
+  return router.push({ name: 'market-detail', params: { type, symbol }, query: { name } })
+}
 // 仅用于展示的走势，未接入行情服务。
 function points(stock, range = 0) {
   if (!stock) return '0,50 100,50'
@@ -109,7 +113,7 @@ async function signOut() {
   <div class="home" :class="{ light: !dark }">
     <header>
       <button class="brand" @click="selectTab(tabs[0])"><img src="/wealth.svg" width="34" />WealthHub</button>
-      <MarketSearch :groups="groups" @select="selectStock" />
+      <MarketSearch :groups="groups" @select="openMarketDetail" />
       <ElPopover trigger="click" placement="bottom-end" :width="264" :show-arrow="false" :teleported="false" popper-class="profile">
         <template #reference><ElButton circle :icon="UserFilled" aria-label="账户菜单" /></template>
         <strong>{{ username }}</strong>
@@ -132,8 +136,11 @@ async function signOut() {
           <small>{{ periods[period] }} · {{ selected ? historyStatus : '暂无记录' }}</small>
         </div>
         <nav class="ranges"><button v-for="(item,i) in periods" :key="item" :class="{ active: period === i }" @click="period = i">{{ item }}</button></nav>
-        <div class="summary">
-          <article v-for="item in ['现金余额','未平仓盈亏','累计股息']" :key="item">{{ item }}<b>{{ hidden ? '••••' : 'HK$0.00' }}</b></article>
+        <div v-if="title === '投资组合'" class="summary">
+          <article>分析<TrendCharts class="card-icon" aria-hidden="true" /></article>
+          <article>现金<b>{{ hidden ? '••••' : 'HK$0.00' }}</b></article>
+          <article class="goal">目标</article>
+          <article>更新<Refresh class="card-icon" aria-hidden="true" /></article>
         </div>
       </section>
       <aside>
@@ -146,6 +153,22 @@ async function signOut() {
         </button>
 
       </aside>
+      <section v-if="title === '投资组合'" class="holdings" aria-labelledby="holdings-title">
+        <h2 id="holdings-title">股票持仓</h2>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="股票持仓表格">
+          <table aria-labelledby="holdings-title">
+            <thead>
+              <tr>
+                <th v-for="column in ['代码', '名称', '价格', '变动', '持有数量', '平均成本价', '市值', '今日盈亏', '总盈亏金额', '持仓占比']"
+                  :key="column" scope="col">{{ column }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td colspan="10">暂无录入的股票持仓</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </main>
   </div>
 </template>
@@ -171,7 +194,7 @@ header .el-button { width: 42px; height: 42px; background: #475569; border: none
 header :deep(.profile) { background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 0; }
 strong, label, header :deep(.profile button) { padding: 15px 20px; display: flex; gap: 10px; align-items: center; overflow-wrap: anywhere; }
 label { justify-content: space-between; border-block: 1px solid var(--line); --el-switch-on-color: #16be91; }
-main { width: min(1080px,92%); margin: auto; padding: 6vh 0; display: grid; grid-template-columns: minmax(0,1fr) 306px; gap: 6%; }
+main { width: min(1480px,94%); margin: auto; padding: 6vh 0; display: grid; grid-template-columns: minmax(0,1fr) 306px; gap: clamp(24px, 4vw, 56px); }
 h1,.balance { font-size: clamp(30px,3vw,40px); margin: 0 0 24px; font-weight: 700; letter-spacing: -1px; }
 nav button { padding: 9px 17px; border-radius: 7px; font-weight: bold; }
 button.active,nav button:hover,aside button:hover { background: var(--hover); color: var(--ink); }
@@ -184,9 +207,19 @@ polyline { fill: none; stroke: var(--trend); stroke-width: 2; }
 .ranges { justify-content: space-between; flex-wrap: wrap; }
 .ranges button { padding: 8px 12px; border-radius: 24px; font-size: 14px; font-weight: normal; }
 .ranges .active { background: var(--ink); color: var(--bg); }
-.summary { display: flex; gap: 12px; margin-top: 34px; }
+.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 34px; }
+.holdings { grid-column: 1 / -1; min-width: 0; }
+.holdings h2 { padding: 0; margin-bottom: 12px; border: 0; font-size: 22px; }
+.table-scroll { overflow-x: auto; }
+.holdings table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+.holdings th, .holdings td { padding: 13px 10px; border-bottom: 1px solid var(--line); }
+.holdings th { text-align: right; font-size: 13px; font-weight: 600; color: var(--muted); }
+.holdings th:nth-child(-n+2) { text-align: left; }
+.holdings td { text-align: left; color: var(--muted); }
 article,aside { background: var(--panel); border-radius: 12px; }
-article { flex: 1; padding: 20px; font-size: 14px; }
+article { padding: 18px; min-height: 104px; box-sizing: border-box; font-size: 14px; }
+.goal { background: var(--hover); }
+.card-icon { display: block; width: 28px; height: 28px; margin-top: 16px; color: var(--ink); }
 b { display: block; color: var(--ink); font-size: 19px; margin-top: 18px; }
 aside { align-self: start; overflow: hidden; }
 h2 { justify-content: space-between; padding: 20px; margin: 0; font-size: 17px; border-bottom: 1px solid var(--bg); }
@@ -204,6 +237,9 @@ small { display: block; font-size: 12px; font-weight: normal; margin-top: 3px; }
   b { font-size: 14px; }
   .ranges button { padding: 7px 5px; font-size: 12px; }
   header { flex-wrap: wrap; gap: 14px; }
+}
+@media(max-width: 480px) {
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>
 
