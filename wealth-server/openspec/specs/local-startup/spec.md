@@ -12,3 +12,9 @@
 - **WHEN** 开发者使用 JDK 21 启动应用且 8080 可用
 - **THEN** GET http://127.0.0.1:8080/actuator/health 返回 HTTP 200 和 UP，范围仅为本地应用
 
+
+#### Scenario: 复用本机开发启动配置
+
+- **WHEN** 开发者从仓库根目录或后端目录打开 IDEA，并选择 WealthHub Server (dev)
+- **THEN** 应用使用 dev 环境，并从后端目录的 config/application-secret.yaml 读取本机配置
+- **AND** 若已有服务占用 8080，开发者可复用已启动的后端，或停止旧实例后重新启动

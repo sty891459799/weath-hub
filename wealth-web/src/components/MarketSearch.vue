@@ -1,4 +1,5 @@
 <script setup>
+import http from '../api/http'
 import { computed, ref, watch } from 'vue'
 import { ElInput, ElIcon } from 'element-plus'
 import { Search, OfficeBuilding, TrendCharts, PieChart } from '@element-plus/icons-vue'
@@ -15,9 +16,64 @@ const category = ref('股票')
 const query = ref('')
 const open = ref(false)
 const list = ref()
-const rows = computed(() => props.groups[category.value].filter(([code, name]) =>
-  [code, name, aliases[code]].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())))
-watch(rows, () => list.value?.scrollTo(0, 0))
+const remote = ref([])
+const loading = ref(false)
+const note = ref('')
+const active = ref(0)
+const failedLogos = ref(new Set())
+const composing = ref(false)
+const searchDelay = 650
+const term = computed(() => query.value.trim())
+const rows = computed(() => {
+  const q = term.value.toLowerCase()
+  const local = props.groups[category.value].filter(([code, name]) =>
+    [code, name, aliases[code]].join(' ').toLowerCase().includes(q))
+  if (!q || category.value !== '股票') return local
+  const merged = new Map()
+  for (const { symbol, name, exchange, chineseName, logoUrl } of remote.value) {
+    const label = chineseName || props.groups.股票.find(row => row[0] === symbol)?.[1] || name
+    merged.set(symbol, [symbol, label, exchange, name, logoUrl])
+  }
+  for (const [code, name] of local) {
+    if (!merged.has(code)) merged.set(code, [code, name])
+  }
+  return [...merged.values()].sort((a,b) =>
+    Number(b[0].toLowerCase() === q) - Number(a[0].toLowerCase() === q))
+})
+
+// 新输入、切换分类或关闭面板时，取消旧请求及等待中的定时器。
+watch([term, category, open, composing], ([q, type, visible, composingText], _, onCleanup) => {
+  remote.value = []
+  note.value = ''
+  loading.value = false
+  if (!visible || type !== '股票' || !q || composingText) return
+  const controller = new AbortController()
+  const timer = setTimeout(async () => {
+    loading.value = true
+    try {
+      const result = await http.get('/market/stocks/search', { params: { q }, signal: controller.signal })
+      if (controller.signal.aborted) return
+      note.value = ''
+      remote.value = result.items
+      if (result.partial) note.value = '股票目录更新中或数据源暂不可用，稍后可重新搜索。'
+    } catch (error) {
+      if (!controller.signal.aborted) note.value = error.message
+    } finally {
+      if (!controller.signal.aborted) loading.value = false
+    }
+  }, searchDelay)
+  onCleanup(() => { clearTimeout(timer); controller.abort() })
+}, { flush: 'sync' })
+watch(rows, () => { active.value = 0; list.value?.scrollTo(0, 0) })
+function navigate(event) {
+  if (event.isComposing || !open.value || !rows.value.length) return
+  if (event.key === 'Enter') return select(rows.value[active.value])
+  if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return
+  event.preventDefault()
+  const count = rows.value.length
+  active.value = (active.value + (event.key === 'ArrowDown' ? 1 : -1) + count) % count
+  list.value?.children[active.value]?.scrollIntoView({ block: 'nearest' })
+}
 function select(row) {
   if (!row) return
   emit('select', row)
@@ -28,12 +84,13 @@ function select(row) {
 
 <template>
   <div class="search" :class="{ open }" @keydown.esc="open = false"
+    @compositionstart.capture="composing = true" @compositionend.capture="composing = false"
     @focusout="!$event.currentTarget.contains($event.relatedTarget) && (open = false)">
     <Transition name="shade">
       <div v-if="open" class="shade" @click="open = false"></div>
     </Transition>
-    <ElInput v-model="query" clearable :prefix-icon="Search" placeholder="搜索名称、代码或 ISIN…"
-      @focus="open = true" @click="open = true" @input="open = true" @keydown.enter.prevent="select(rows[0])" />
+    <ElInput v-model="query" clearable :prefix-icon="Search" placeholder="搜索股票代码、英文名或中文名…"
+      @focus="open = true" @click="open = true" @input="open = true" maxlength="80" @keydown="navigate" />
     <Transition name="results">
       <div v-if="open" class="results" @mousedown.prevent>
         <div class="types">
@@ -43,11 +100,15 @@ function select(row) {
           </button>
         </div>
         <div ref="list" class="list">
-          <button v-for="row in rows" :key="row[0]" class="row" @click="select(row)">
-            <ElIcon :style="{ color: categories[category][1] }"><component :is="categories[category][0]" /></ElIcon>
-            <span>{{ row[1] }}<small>{{ row[0] }}</small></span>
+          <button v-for="(row, i) in rows" :class="{ active: active === i }" :key="row[0]" class="row" @click="select(row)">
+            <img v-if="row[4] && !failedLogos.has(row[4])" class="stock-logo" :src="row[4]" alt=""
+              referrerpolicy="no-referrer" @error="failedLogos.add(row[4])" />
+            <ElIcon v-else :style="{ color: categories[category][1] }"><component :is="categories[category][0]" /></ElIcon>
+            <span>{{ row[1] }}<small>{{ row[0] }}{{ category === '股票' && row[2] && term ? ' · ' + row[2] : '' }}{{ category === '股票' && row[3] && term && row[3] !== row[1] ? ' · ' + row[3] : '' }}</small></span>
           </button>
-          <p v-if="!rows.length">当前分类中没有匹配结果</p>
+          <p v-if="loading">正在搜索…</p>
+          <p v-else-if="note">{{ note }}</p>
+          <p v-else-if="!rows.length">当前分类中没有匹配结果</p>
         </div>
       </div>
     </Transition>
@@ -68,7 +129,7 @@ button { background:none; color:var(--ink); cursor:pointer; display:flex; align-
 button[aria-pressed=true] { background:var(--accent); color:white; }
 .list { max-height:calc(100dvh - 192px); overflow:auto; scrollbar-width:thin; scrollbar-color:var(--hover) transparent; }
 .row { width:100%; padding:13px 16px; text-align:left; gap:15px; border-radius:18px; font-size:16px; font-weight:600; }
-.row:hover,.row:focus-visible { background:var(--hover); }
+.row.active,.row:hover,.row:focus-visible { background:var(--hover); }
 .row .el-icon { width:46px; height:46px; border-radius:50%; background:var(--panel); font-size:23px; flex:none; }
 small,p { display:block; font-weight:400; color:var(--muted); margin-top:5px; }
 p { padding:24px; text-align:center; }
@@ -88,4 +149,6 @@ p { padding:24px; text-align:center; }
   .list { max-height:calc(100dvh - 252px); }
   .types { gap:5px; padding:6px 0; }
 }
+.stock-logo { width: 46px; height: 46px; flex: none; border-radius: 50%; object-fit: contain; padding: 8px; background: #fff; }
 </style>
+
