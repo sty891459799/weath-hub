@@ -5,6 +5,7 @@ import 'element-plus/es/components/button/style/css'
 import 'element-plus/es/components/input/style/css'
 import 'element-plus/es/components/popover/style/css'
 import 'element-plus/es/components/switch/style/css'
+import StockLogo from '../components/StockLogo.vue'
 import MarketSearch from '../components/MarketSearch.vue'
 import { UserFilled, SwitchButton, View, Hide } from '@element-plus/icons-vue'
 import router, { username, notice } from '../router'
@@ -19,14 +20,12 @@ const stocks = [
   ['ORCL','甲骨文','101.42',2.86], ['OXY','西方石油','49.19',0.12],
   ['SGOV','美国短期国债 ETF','100.57',0.01], ['TSLA','特斯拉','365.45',0.79],
 ]
-const indices = [
-]
 const funds = [
   stocks.find(([code]) => code === 'SGOV'),
   ['000043.FUND','嘉实美国成长股票（QDII）人民币','2.3014',0.31],
   ['000044.FUND','嘉实美国成长股票（QDII）美元现汇','0.3271',0.32],
 ]
-const groups = { 股票: stocks.filter(row => !funds.includes(row)), 指数: indices, 基金: funds }
+const groups = { 股票: stocks.filter(row => !funds.includes(row)), 基金: funds }
 const universe = Object.values(groups).flat()
 const periods = ['近5条','近22条','近66条','近252条']
 const period = ref(0)
@@ -58,6 +57,10 @@ watch([selected, period], async ([item, range], _, onCleanup) => {
   history.value = []
   historyStatus.value = ''
   if (!item) return
+  if (item[4] === 'index') {
+    historyStatus.value = '该指数的历史行情暂未接入'
+    return
+  }
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   historyStatus.value = '正在加载…'
@@ -136,6 +139,7 @@ async function signOut() {
       <aside>
         <h2>自选列表 <small>示例数据</small></h2>
         <button v-for="stock in stocks" :key="stock[0]" :class="{ active: selected?.[0] === stock[0], down: stock[3] < 0 }" @click="selectStock(stock)">
+          <StockLogo :symbol="stock[0]" />
           <span>{{ stock[0] }}<small>{{ stock[1] }}</small></span>
           <svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline :points="points(stock)" vector-effect="non-scaling-stroke" /></svg>
           <span>${{ stock[2] }}<small class="rate">{{ stock[3] > 0 ? '+' : '' }}{{ stock[3].toFixed(2) }}%</small></span>
@@ -186,7 +190,7 @@ article { flex: 1; padding: 20px; font-size: 14px; }
 b { display: block; color: var(--ink); font-size: 19px; margin-top: 18px; }
 aside { align-self: start; overflow: hidden; }
 h2 { justify-content: space-between; padding: 20px; margin: 0; font-size: 17px; border-bottom: 1px solid var(--bg); }
-aside button { display: grid; width: 100%; grid-template-columns: 1fr 24% 1fr; align-items: center; padding: 12px 20px; text-align: left; font-size: 14px; font-weight: bold; }
+aside button { display: grid; width: 100%; grid-template-columns: 36px 1fr 22% 1fr; --logo-size: 29px; align-items: center; padding: 12px 20px; text-align: left; font-size: 14px; font-weight: bold; }
 aside svg { width: 100%; height: 34px; }
 aside polyline { stroke-width: 1.3; }
 aside p { padding: 0 20px; }
@@ -202,6 +206,7 @@ small { display: block; font-size: 12px; font-weight: normal; margin-top: 3px; }
   header { flex-wrap: wrap; gap: 14px; }
 }
 </style>
+
 
 
 

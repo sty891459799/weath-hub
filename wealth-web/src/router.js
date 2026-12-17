@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import { restoreUser } from './api/auth'
-import { token } from './api/http'
+import { setSessionExpiredHandler, token } from './api/http'
 
 export const username = ref('')
 export const notice = ref('')
@@ -12,6 +12,12 @@ const router = createRouter({
     { path: '/home', component: () => import('./views/Home.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/home' },
   ],
+})
+
+setSessionExpiredHandler(message => {
+  username.value = ''
+  notice.value = message
+  if (router.currentRoute.value.path === '/home') void router.replace('/login')
 })
 
 router.beforeEach(async to => {

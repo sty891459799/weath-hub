@@ -10,7 +10,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.Pattern;
 import org.springframework.context.annotation.Profile;
-import org.springframework.beans.factory.annotation.Value;
+
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -20,11 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 @Profile("dev")
 public class StockSearchService {
-    public record Stock(String symbol, String name, String exchange, String chineseName, String logoUrl) {
-        public Stock(String symbol, String name, String exchange, String chineseName) {
-            this(symbol, name, exchange, chineseName, null);
-        }
-    }
+    public record Stock(String symbol, String name, String exchange, String chineseName) {}
     public record Results(List<Stock> items, boolean partial) {}
     private record Hit(Stock stock, int rank) {}
     private record Directory(Map<String, Stock> stocks, Instant loaded) {}
@@ -40,14 +36,16 @@ public class StockSearchService {
     private Instant nextAttempt = Instant.EPOCH;
     private static final System.Logger LOG = System.getLogger(StockSearchService.class.getName());
 
-    private record Logo(String url, Instant expiry) {}
-    private final LinkedHashMap<String, Logo> logos = new LinkedHashMap<>(128, 0.75f, true);
-    private final String apiKey;
-    private final Deque<Instant> logoRequests = new ArrayDeque<>();
-    private final Set<String> logosInFlight = new HashSet<>();
+    private static final List<String> FEATURED = List.of("AAPL", "NVDA", "MSFT", "GOOGL", "AMZN", "META",
+            "TSLA", "AMD", "AVGO", "NFLX", "ORCL", "TSM");
+    private static final Map<String, String> LABELS = Map.ofEntries(
+            Map.entry("AAPL", "苹果公司"), Map.entry("NVDA", "英伟达"), Map.entry("MSFT", "微软"),
+            Map.entry("GOOGL", "谷歌"), Map.entry("AMZN", "亚马逊"), Map.entry("META", "Meta Platforms"),
+            Map.entry("TSLA", "特斯拉"), Map.entry("AMD", "超威半导体"), Map.entry("AVGO", "博通"),
+            Map.entry("NFLX", "奈飞"), Map.entry("ORCL", "甲骨文"), Map.entry("TSM", "台积电"),
+            Map.entry("COST", "好市多"), Map.entry("OXY", "西方石油"));
 
-    public StockSearchService(ObjectMapper json, @Value("${TWELVE_DATA_API_KEY:}") String apiKey) {
-        this.apiKey = apiKey;
+    public StockSearchService(ObjectMapper json) {
         this.json = json;
     }
 
@@ -62,7 +60,7 @@ public class StockSearchService {
                     String symbol = row.path("symbol").asText("");
                     if (!symbol.matches("[A-Z][A-Z0-9.]{0,11}") || !TYPES.contains(row.path("type").asText(""))
                             || !"USD".equals(row.path("currency").asText(""))) continue;
-                    stocks.put(symbol, new Stock(symbol, row.path("name").asText(), row.path("exchange").asText(), ""));
+                    stocks.put(symbol, new Stock(symbol, row.path("name").asText(), row.path("exchange").asText(), LABELS.getOrDefault(symbol, "")));
                 }
                 if (stocks.isEmpty()) throw new IOException("empty directory");
                 directory = new Directory(Map.copyOf(stocks), Instant.now());
@@ -82,10 +80,14 @@ public class StockSearchService {
 
     public Results search(String query) {
         String q = query.strip().toUpperCase(Locale.ROOT);
-        if (q.isEmpty() || q.length() > 80) return new Results(List.of(), false);
+        if (q.length() > 80) return new Results(List.of(), false);
         warmUp();
         var snapshot = directory;
         boolean partial = snapshot.loaded().plus(Duration.ofDays(1)).isBefore(Instant.now());
+        if (q.isEmpty()) {
+            var featured = FEATURED.stream().map(snapshot.stocks()::get).filter(Objects::nonNull).toList();
+            return new Results(featured, partial);
+        }
         Map<String, String> names = new HashMap<>();
         if (HAN.matcher(q).find()) {
             try {
@@ -103,53 +105,7 @@ public class StockSearchService {
                 partial = true;
             }
         }
-        var matches = match(snapshot.stocks().values(), q, names);
-        if (!matches.isEmpty()) {
-            var symbol = matches.getFirst().symbol();
-            if (symbol.equals(q) || q.length() >= 3) lookupLogo(symbol, symbol.equals(q));
-        }
-        return new Results(matches.stream().map(stock -> new Stock(stock.symbol(), stock.name(),
-                stock.exchange(), stock.chineseName(), cachedLogo(stock.symbol()))).toList(), partial);
-    }
-
-    private synchronized String cachedLogo(String symbol) {
-        var logo = logos.get(symbol);
-        return logo != null && Instant.now().isBefore(logo.expiry()) ? logo.url() : null;
-    }
-
-    private void lookupLogo(String symbol, boolean exact) {
-        synchronized (this) {
-            var now = Instant.now();
-            var cached = logos.get(symbol);
-            logoRequests.removeIf(sent -> !sent.plusSeconds(60).isAfter(now));
-            if (apiKey.isBlank() || logoRequests.size() >= (exact ? 5 : 3)
-                    || (cached != null && now.isBefore(cached.expiry()))) return;
-            if (!logosInFlight.add(symbol)) return;
-            logoRequests.addLast(now);
-        }
-        String url = null;
-        try {
-            var request = HttpRequest.newBuilder(URI.create("https://api.twelvedata.com/logo?symbol=" + symbol))
-                    .timeout(Duration.ofSeconds(4)).header("Authorization", "apikey " + apiKey).build();
-            var response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
-            if (response.statusCode() == 200) {
-                var value = json.readTree(response.body()).path("url").asText("");
-                var uri = URI.create(value);
-                if ("https".equals(uri.getScheme()) && uri.getHost() != null) url = value;
-            } else {
-                LOG.log(System.Logger.Level.DEBUG, "Logo 查询 {0} 返回 HTTP {1}", symbol, response.statusCode());
-            }
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        } catch (IOException | RuntimeException ex) {
-            LOG.log(System.Logger.Level.DEBUG, "公司 Logo 暂不可用");
-        } finally {
-            synchronized (this) {
-                logosInFlight.remove(symbol);
-                logos.put(symbol, new Logo(url, Instant.now().plus(url == null ? Duration.ofSeconds(20) : Duration.ofDays(1))));
-                if (logos.size() > 512) logos.pollFirstEntry();
-            }
-        }
+        return new Results(match(snapshot.stocks().values(), q, names), partial);
     }
 
     static List<Stock> match(Collection<Stock> stocks, String q, Map<String,String> names) {
@@ -157,15 +113,16 @@ public class StockSearchService {
         for (var stock : stocks) {
             String code = stock.symbol();
             String name = stock.name().toUpperCase(Locale.ROOT);
-            String cn = names.getOrDefault(code, "");
+            String cn = stock.chineseName().toUpperCase(Locale.ROOT);
             int rank = code.equals(q) ? 0 : name.equals(q) || cn.equals(q) ? 1
                     : code.startsWith(q) ? 2 : name.startsWith(q) || cn.startsWith(q) ? 3
-                    : code.contains(q) ? 4 : name.contains(q) || !cn.isEmpty() ? 5 : -1;
-            if (rank >= 0) hits.add(new Hit(new Stock(code, stock.name(), stock.exchange(), cn), rank));
+                    : code.contains(q) ? 4 : name.contains(q) || cn.contains(q) || names.containsKey(code) ? 5 : -1;
+            if (rank >= 0) hits.add(new Hit(stock, rank));
         }
         return hits.stream().sorted(Comparator.comparingInt(Hit::rank)
                 .thenComparingInt(h -> h.rank == 3 ? h.stock.name.length() : h.stock.symbol.length()).thenComparing(h -> h.stock.symbol))
                 .limit(15).map(Hit::stock).toList();
     }
 }
+
 

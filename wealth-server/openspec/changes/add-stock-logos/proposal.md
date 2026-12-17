@@ -1,18 +1,9 @@
 ## Why
-
-股票搜索结果需要展示公司 Logo，方便快速识别标的。
-
+股票目录的默认项与搜索结果名称不一致，逐条从行情供应商查询图片受额度限制。
 ## What Changes
-
-- 后端按需读取并缓存 Twelve Data 返回的 Logo URL。
-- 前端使用可选的 logoUrl 显示图片，加载失败时保留现有股票图标。
-
+- 空查询返回后端精选股票，前端按代码加载 Logo.dev 图片。
 ## Capabilities
-
 ### Modified Capabilities
-
-- `home-dashboard`：股票搜索结果支持公司 Logo。
-
+- `home-dashboard`：统一股票名称与图标。
 ## Impact
-
-影响行情模块和搜索面板，复用现有 Twelve Data 后端密钥。
+股票搜索接口、Vue 首页、Logo.dev 公开令牌。

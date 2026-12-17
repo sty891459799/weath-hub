@@ -1,6 +1,11 @@
 import axios from 'axios'
 
 const tokenKey = 'wealth.accessToken'
+let onSessionExpired
+
+export function setSessionExpiredHandler(handler) {
+  onSessionExpired = handler
+}
 export const token = {
   get: () => sessionStorage.getItem(tokenKey),
   set: value => sessionStorage.setItem(tokenKey, value),
@@ -28,8 +33,12 @@ http.interceptors.response.use(
     const { response, config } = error
     let message = '服务不可用，请检查后端和数据库连接。'
     if (response?.status === 401) {
-      if (config.headers.Authorization === `Bearer ${token.get()}`) token.clear()
       message = config.skipAuth ? '账号或密码错误，或账号不可用。' : '登录已失效，请重新登录。'
+      const currentToken = token.get()
+      if (currentToken && !config.skipAuth && config.headers.get('Authorization') === `Bearer ${currentToken}`) {
+        token.clear()
+        onSessionExpired?.(message)
+      }
     } else if (error.code === 'ETIMEDOUT' || error.code === 'ECONNABORTED') {
       message = '请求超时，请稍后重试。'
     } else if (!response) {
