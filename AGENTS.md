@@ -18,6 +18,11 @@
 - 普通业务按模块使用 Controller → 具体的 @Service 类 → Mapper。Controller 负责 HTTP、参数校验和响应，Service 负责业务规则、事务与调用编排。配置类负责装配，不写业务 SQL。
 - 采用构造器注入。请求对象放在模块 dto 包。默认一个业务服务只写一个类，确实有多实现或框架要求时再使用接口，不默认创建 ServiceImpl。
 
+## 前端验证约定
+
+- 修改 `wealth-web` 时，除非用户明确要求，禁止新增或生成自动化测试文件，包括 `wealth-web/tests/` 下的文件和 `*.test.*`、`*.spec.*` 文件。
+- 前端改动可使用已有构建命令和页面操作验证，并说明实际验证结果。OpenSpec 仍按下方约定记录功能行为。
+
 ## OpenSpec 同步约定
 
 - 本仓库共用 `wealth-server/openspec`，同时记录 `wealth-server` 与 `wealth-web` 的功能行为。从 `wealth-server` 目录运行 `.\openspec.ps1 list --json` 查看变更。

@@ -1,9 +1,9 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="WealthHub Server (dev)" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
     <module name="wealth-server" />
-    <option name="SPRING_BOOT_MAIN_CLASS" value="com.wealthhub.wealthserver.WealthServerApplication" />
-    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
     <option name="PROGRAM_PARAMETERS" value="--spring.profiles.active=dev --spring.config.additional-location=file:./config/application-secret.yaml" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="com.wealthhub.wealthserver.WealthServerApplication" />
+    <option name="WORKING_DIRECTORY" value="file://$PROJECT_DIR$/wealth-server" />
     <method v="2">
       <option name="Make" enabled="true" />
     </method>

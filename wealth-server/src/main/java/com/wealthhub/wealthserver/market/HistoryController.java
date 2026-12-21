@@ -43,7 +43,7 @@ public class HistoryController {
     @GetMapping("/history")
     List<Point> history(@RequestParam String symbol, @RequestParam(defaultValue = "22") int limit)
             throws InterruptedException {
-        if (!symbol.matches("[A-Z][A-Z0-9.]{0,11}|[0-9]{6}\\.FUND") || limit < 1 || limit > 1300) {
+        if (!symbol.matches("[A-Z][A-Z0-9.]{0,11}|[0-9]{6}\\.FUND") || limit < 1 || limit > 5000) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "标的或查询范围无效。");
         }
         try {
@@ -106,5 +106,3 @@ public class HistoryController {
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "数据源暂不可用，或当前套餐不支持该标的。");
     }
 }
-
-

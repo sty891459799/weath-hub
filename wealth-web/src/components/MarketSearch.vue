@@ -1,7 +1,7 @@
 <script setup>
 import StockLogo from './StockLogo.vue'
 import http from '../api/http'
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElInput, ElIcon } from 'element-plus'
 import { Search, OfficeBuilding, TrendCharts, PieChart } from '@element-plus/icons-vue'
 
@@ -15,6 +15,12 @@ const categories = {
 const category = ref('股票')
 const query = ref('')
 const open = ref(false)
+const searchRoot = ref(null)
+function closeOnOutsidePress(event) {
+  if (open.value && !event.composedPath().includes(searchRoot.value)) open.value = false
+}
+onMounted(() => document.addEventListener('pointerdown', closeOnOutsidePress, true))
+onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutsidePress, true))
 const list = ref()
 const remote = ref([])
 const loading = ref(false)
@@ -86,7 +92,7 @@ function select(row) {
 </script>
 
 <template>
-  <div class="search" :class="{ open }" @keydown.esc="open = false"
+  <div ref="searchRoot" class="search" :class="{ open }" @keydown.esc="open = false"
     @compositionstart.capture="composing = true" @compositionend.capture="composing = false"
     @focusout="$event.relatedTarget && !$event.currentTarget.contains($event.relatedTarget) && (open = false)">
     <Transition name="shade">
@@ -118,9 +124,9 @@ function select(row) {
 </template>
 
 <style scoped>
-.search { position:absolute; left:50%; transform:translateX(-50%); width:min(40%,540px); z-index:5; }
+.search { position:absolute; inset-inline:0; margin-inline:auto; width:min(40%,540px); z-index:5; }
 .search.open { width:min(76%,940px); }
-.shade { position:fixed; inset:0; background:#0008; }
+.shade { position:fixed; inset:0; z-index:-1; background:rgb(128 128 128 / 36%); }
 .el-input { --el-input-text-color:var(--ink); --el-input-placeholder-color:var(--muted); }
 :deep(.el-input__wrapper) { background:var(--hover); border-radius:28px; height:46px; padding:0 20px; box-shadow:none; font-size:16px; }
 .results { position:absolute; top:calc(100% + 20px); width:100%; height:max(0px, calc(100dvh - 99px)); display:flex; flex-direction:column; background:var(--bg); border-radius:8px; padding:10px; box-shadow:0 12px 34px #0004; }
@@ -148,10 +154,8 @@ p { padding:24px; text-align:center; }
 }
 .shade-leave-active, .results-leave-active { pointer-events: none; }
 @media(max-width:910px){
-  .search,.search.open { position:relative; transform:none; left:auto; width:100%; margin:0; order:3; }
+  .search,.search.open { position:relative; inset-inline:auto; width:100%; margin:0; order:3; }
   .results { height:max(0px, calc(100dvh - 156px)); }
   .types { gap:5px; padding:6px 0; }
 }
 </style>
-
-
