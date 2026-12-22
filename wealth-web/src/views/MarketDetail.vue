@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElLoading } from 'element-plus'
 import 'element-plus/es/components/loading/style/css'
 import StockLogo from '../components/StockLogo.vue'
+import SiteHeader from '../components/SiteHeader.vue'
 import { measure, signed } from '../components/chartData'
 import Watchlist from '../components/Watchlist.vue'
 import StockChart from '../components/StockChart.vue'
@@ -15,7 +16,7 @@ const router = useRouter()
 function selectWatchlistStock([symbol, name]) {
   return router.push({ name: 'market-detail', params: { type: 'stock', symbol }, query: { name } })
 }
-const { dark } = useBeijingTheme()
+const { dark, setTheme } = useBeijingTheme()
 const symbol = computed(() => route.params.symbol)
 const category = computed(() => ({ stock: '股票', index: '指数', fund: '基金' })[route.params.type])
 const name = computed(() => typeof route.query.name === 'string' && route.query.name.trim()
@@ -31,6 +32,7 @@ const daily = computed(() => history.value.length > 1 ? measure(history.value.at
   <div v-loading.fullscreen.lock="loading" class="detail" :class="{ light: !dark }"
     :aria-busy="loading" element-loading-text="正在加载行情…"
     element-loading-background="rgba(3, 5, 7, 0.78)" element-loading-custom-class="market-loading">
+    <SiteHeader :dark="dark" @theme-change="setTheme" @brand-click="router.push({ name: 'home' })" />
     <main>
       <section class="chart-column">
         <nav class="breadcrumbs" aria-label="面包屑">
@@ -66,10 +68,12 @@ const daily = computed(() => history.value.length > 1 ? measure(history.value.at
 :global(.market-loading.el-loading-mask) { --el-color-primary: #42dfb8; backdrop-filter: blur(3px); }
 .detail { --bg: #030507; --ink: #f6f8fb; --muted: #98a6bb; --panel: #182231; --hover: #243349; --line: #243041; --trend: #20d5a5; background: var(--bg); color: var(--ink); min-height: 100vh; }
 .light { --bg: #fff; --ink: #101824; --muted: #566579; --panel: #e2eaf2; --hover: #d7e2f0; --line: #dbe3eb; --trend: #008264; }
-main { width: calc(100% - 2 * clamp(16px, 2.4vw, 56px)); margin: auto; padding: 40px 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 21vw, 390px); gap: clamp(20px, 3vw, 64px); }
+main { margin-inline: calc(3% + clamp(10px, 1.92vw, 20px)) clamp(16px, 2.4vw, 56px); padding: 40px 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 21vw, 390px); gap: clamp(20px, 3vw, 64px); }
 .chart-column { min-width: 0; }
 @media (min-width: 861px) {
-  main { box-sizing: border-box; height: 100dvh; padding-block: clamp(16px, 3vh, 40px); }
+  .detail { display: flex; flex-direction: column; min-height: max(500px, 100dvh); height: max(500px, 100dvh); }
+  .detail > :first-child { flex: none; }
+  main { box-sizing: border-box; flex: 1; min-height: 360px; margin-block: 0; padding-block: clamp(16px, 3vh, 40px); }
   .chart-column { display: flex; flex-direction: column; min-height: 0; }
   .chart-column > header { flex: none; }
   .chart-column :deep(.market-chart:not(.full)) {
@@ -90,7 +94,7 @@ main { width: calc(100% - 2 * clamp(16px, 2.4vw, 56px)); margin: auto; padding: 
 .breadcrumbs a { color: inherit; text-decoration: none; border-radius: 4px; }
 .breadcrumbs a:hover, .breadcrumbs a:focus-visible { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
 .breadcrumbs [aria-current] { color: var(--ink); font-weight: 600; }
-header { display: flex; align-items: center; gap: clamp(14px, 2vw, 30px); margin: 30px 0; --logo-size: clamp(70px, 12vw, 146px); }
+.chart-column > header { display: flex; align-items: center; gap: clamp(14px, 2vw, 30px); margin: 30px 0; --logo-size: clamp(70px, 12vw, 146px); }
 h1 { font-size: clamp(22px, 3vw, 38px); margin: 0 0 8px; overflow-wrap: anywhere; }
 .ticker { padding: 2px 8px; background: var(--panel); border-radius: 6px; font-size: 13px; }
 .muted { color: var(--muted); font-size: 14px; }

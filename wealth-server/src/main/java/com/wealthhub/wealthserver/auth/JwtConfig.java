@@ -14,7 +14,7 @@ import org.springframework.security.oauth2.jwt.*;
 @Profile("dev")
 public class JwtConfig {
     public static final String ISSUER = "wealth-hub";
-    public static final long TTL = 1800;
+    public static final long TTL = Duration.ofHours(12).toSeconds();
 
     // 单机开发环境每次启动生成新密钥。重启时旧 JWT 和撤销记录一起失效。
     @Bean

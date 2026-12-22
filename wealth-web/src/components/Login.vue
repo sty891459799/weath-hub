@@ -27,7 +27,7 @@ function switchMode() {
   registering.value = !registering.value
   credentials.password = ''
   message.value = ''
-  document.title = registering.value ? '注册 · WealthHub' : '登录 · WealthHub'
+  document.title = registering.value ? '注册 · HolyXie' : '登录 · HolyXie'
 }
 
 async function submit() {

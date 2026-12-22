@@ -1,6 +1,13 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
+const storageKey = 'wealth.theme.preference'
 const preference = ref(null)
+const beijingDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
 
 const beijingHour = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Shanghai',
@@ -13,13 +20,37 @@ export function isBeijingDark(date = new Date()) {
   return hour < 8 || hour >= 19
 }
 
+function themePeriod(now) {
+  const theme = isBeijingDark(now) ? 'dark' : 'light'
+  const day = beijingDate.format(new Date(now.getTime() - 8 * 60 * 60 * 1000))
+  return { theme, period: day + '/' + theme }
+}
+
+function saveTheme(value) {
+  preference.value = value
+  localStorage.setItem(storageKey, JSON.stringify(value))
+}
+
+function update() {
+  const current = themePeriod(new Date())
+  if (preference.value?.period === current.period) return
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey))
+    if (saved?.period === current.period && ['dark', 'light'].includes(saved.theme)) {
+      preference.value = saved
+      return
+    }
+  } catch {
+    // Ignore an invalid stored preference.
+  }
+  saveTheme(current)
+}
+
 export function useBeijingTheme() {
-  const automaticDark = ref(isBeijingDark())
-  const automatic = computed(() => preference.value !== 'dark' && preference.value !== 'light')
-  const dark = computed(() => automatic.value ? automaticDark.value : preference.value === 'dark')
-  const update = () => { automaticDark.value = isBeijingDark() }
+  update()
+  const dark = computed(() => preference.value.theme === 'dark')
   function setTheme(value) {
-    preference.value = value ? 'dark' : 'light'
+    saveTheme({ ...themePeriod(new Date()), theme: value ? 'dark' : 'light' })
   }
   let timer
   onMounted(() => {
@@ -30,5 +61,5 @@ export function useBeijingTheme() {
     window.clearInterval(timer)
     document.removeEventListener('visibilitychange', update)
   })
-  return { dark, automatic, setTheme }
+  return { dark, setTheme }
 }

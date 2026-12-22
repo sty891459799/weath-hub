@@ -5,7 +5,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElInput, ElIcon } from 'element-plus'
 import { Search, OfficeBuilding, TrendCharts, PieChart } from '@element-plus/icons-vue'
 
-const props = defineProps({ groups: Object })
+const props = defineProps({ groups: Object, stockOnly: Boolean })
 const emit = defineEmits(['select'])
 const categories = {
   股票: [OfficeBuilding, '#287dfa'],
@@ -14,6 +14,8 @@ const categories = {
 }
 const category = ref('股票')
 const query = ref('')
+const input = ref()
+defineExpose({ focus: () => input.value?.focus() })
 const open = ref(false)
 const searchRoot = ref(null)
 function closeOnOutsidePress(event) {
@@ -98,12 +100,12 @@ function select(row) {
     <Transition name="shade">
       <div v-if="open" class="shade" @click="open = false"></div>
     </Transition>
-    <ElInput v-model="query" clearable :prefix-icon="Search" placeholder="搜索股票代码、英文名或中文名…"
+    <ElInput ref="input" v-model="query" clearable :prefix-icon="Search" placeholder="搜索股票代码、英文名或中文名…"
       @focus="open = true" @click="open = true" @input="open = true" maxlength="80" @keydown="navigate" />
     <Transition name="results">
       <div v-if="open" class="results" @mousedown.prevent>
         <div class="types">
-          <button v-for="([icon,color],name) in categories" :key="name" :style="{ '--accent': color }"
+          <button v-for="([icon,color],name) in (stockOnly ? { 股票: categories.股票 } : categories)" :key="name" :style="{ '--accent': color }"
             :aria-pressed="category === name" @click="selectCategory(name)">
             <ElIcon><component :is="icon" /></ElIcon>{{ name }}
           </button>

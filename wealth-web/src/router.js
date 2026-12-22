@@ -9,16 +9,25 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', name: 'login', component: () => import('./views/Auth.vue') },
+    { path: '/trades/manual/:symbol([A-Z][A-Z0-9.]{0,15})', name: 'manual-trade', component: () => import('./views/TradeImport.vue') },
+    { path: '/trades/import', name: 'trade-import', component: () => import('./views/TradeImport.vue') },
     { path: '/home', name: 'home', component: () => import('./views/Home.vue') },
+    { path: '/settings', name: 'settings', component: () => import('./views/Settings.vue') },
+    { path: '/settings/currency', name: 'currency-settings', component: () => import('./views/Settings.vue') },
     { path: '/market/:type(stock|index|fund)/:symbol', name: 'market-detail', component: () => import('./views/MarketDetail.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/home' },
   ],
 })
 
-setSessionExpiredHandler(message => {
+setSessionExpiredHandler(async message => {
   username.value = ''
   notice.value = message
-  if (router.currentRoute.value.name !== 'login') void router.replace('/login')
+  if (router.currentRoute.value.name === 'login') return
+  try {
+    await router.replace({ name: 'login' })
+  } catch {
+    if (!token.get()) window.location.replace(router.resolve({ name: 'login' }).href)
+  }
 })
 
 router.beforeEach(async to => {
@@ -31,6 +40,7 @@ router.beforeEach(async to => {
   if (username.value && to.name === 'login') return { name: 'home' }
 })
 router.afterEach(to => {
-  document.title = (to.name === 'market-detail' ? to.params.symbol : to.name === 'home' ? '首页' : '登录') + ' · WealthHub'
+  const titles = { home: '投资组合', settings: '设置', 'currency-settings': '货币与投资组合' }
+  document.title = (to.name === 'market-detail' ? to.params.symbol : titles[to.name] || '登录') + ' · HolyXie'
 })
 export default router

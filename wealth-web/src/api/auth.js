@@ -20,10 +20,12 @@ export async function restoreUser() {
   return result.username
 }
 
-export async function logout() {
-  try {
-    await http.post('/auth/logout')
-  } finally {
-    token.clear()
+export function logout() {
+  const accessToken = token.get()
+  token.clear()
+  if (accessToken) {
+    void http.post('/auth/logout', undefined, {
+      headers: { Authorization: 'Bearer ' + accessToken },
+    }).catch(() => {})
   }
 }

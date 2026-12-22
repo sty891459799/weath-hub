@@ -10,14 +10,25 @@
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
+    "@internationalized/date": "3.12.4",
+    "@vueuse/core": "^15.1.0",
     "axios": "^1.22.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "element-plus": "^2.14.9",
     "lightweight-charts": "^5.4.0",
+    "lucide-vue-next": "^0.577.0",
+    "pdfjs-dist": "^6.5.438",
+    "reka-ui": "^2.12.0",
+    "tailwind-merge": "^3.7.3",
     "vue": "^3.5.13",
     "vue-router": "^4.6.5"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-vue": "^5.2.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
     "vite": "^6.3.5"
   },
   "engines": {

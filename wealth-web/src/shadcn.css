@@ -1,0 +1,12 @@
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@theme inline {
+  --color-primary: var(--trade-primary);
+  --color-primary-foreground: var(--trade-primary-ink);
+  --color-input: var(--line);
+  --color-ring: var(--trade-primary);
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --color-muted-foreground: var(--trade-muted);
+}
