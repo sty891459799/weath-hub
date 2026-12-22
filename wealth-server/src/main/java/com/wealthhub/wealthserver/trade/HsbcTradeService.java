@@ -1,0 +1,82 @@
+package com.wealthhub.wealthserver.trade;
+
+import com.wealthhub.wealthserver.trade.dto.ImportedTrade;
+import com.wealthhub.wealthserver.trade.dto.StatementPreview.Row;
+import com.wealthhub.wealthserver.user.SysUserMapper;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.util.Comparator;
+import java.util.List;
+
+@Service
+public class HsbcTradeService {
+    private final HsbcTradeMapper trades;
+    private final SysUserMapper users;
+
+    public HsbcTradeService(HsbcTradeMapper trades, SysUserMapper users) {
+        this.trades = trades;
+        this.users = users;
+    }
+
+    @Transactional
+    public ImportResult save(String username, List<Row> rows) {
+        if (rows == null || rows.isEmpty() || rows.size() > 5000 || rows.stream().anyMatch(row -> !valid(row))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        long userId = userId(username);
+        int inserted = 0;
+        for (Row row : rows.stream().sorted(Comparator.comparing(Row::sourceRef)).toList()) {
+            try {
+                trades.insert(userId, row);
+                inserted++;
+            } catch (DuplicateKeyException duplicate) {
+                Row existing = trades.findForUpdate(userId, row.sourceRef());
+                if (!sameTrade(existing, row)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT);
+                }
+            }
+        }
+        return new ImportResult(inserted, rows.size() - inserted);
+    }
+
+    public List<ImportedTrade> list(String username) {
+        return trades.list(userId(username));
+    }
+
+    private long userId(String username) {
+        var user = users.findByUsername(username);
+        if (user == null || !Boolean.TRUE.equals(user.getEnabled())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        return user.getId();
+    }
+
+    private static boolean valid(Row row) {
+        if (row == null || row.sourceRef() == null || !row.sourceRef().matches("HSBC:[A-Z0-9-]{1,95}")
+                || row.symbol() == null || !row.symbol().matches("[A-Z][A-Z0-9.]{0,15}")
+                || !("BUY".equals(row.side()) || "SELL".equals(row.side()))
+                || row.quantity() <= 0 || row.tradeDate() == null || row.settlementDate() == null
+                || row.settlementDate().isBefore(row.tradeDate())) return false;
+        return decimal(row.price(), false) && decimal(row.settlementAmount(), true);
+    }
+
+    private static boolean decimal(String value, boolean signed) {
+        if (value == null || !value.matches("-?[0-9]{1,14}(?:\\.[0-9]{1,10})?")) return false;
+        return signed || new BigDecimal(value).signum() > 0;
+    }
+
+    private static boolean sameTrade(Row a, Row b) {
+        return a != null && a.symbol().equals(b.symbol()) && a.side().equals(b.side())
+                && a.tradeDate().equals(b.tradeDate()) && a.settlementDate().equals(b.settlementDate())
+                && a.quantity() == b.quantity()
+                && new BigDecimal(a.price()).compareTo(new BigDecimal(b.price())) == 0
+                && new BigDecimal(a.settlementAmount()).compareTo(new BigDecimal(b.settlementAmount())) == 0;
+    }
+
+    public record ImportResult(int inserted, int duplicates) {}
+}

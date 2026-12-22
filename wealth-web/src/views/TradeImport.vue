@@ -1,14 +1,13 @@
 <script setup>
+import { toast } from 'vue-sonner'
 import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElAlert, ElButton, ElStep, ElSteps, ElTable, ElTableColumn, ElUpload } from 'element-plus'
-import 'element-plus/es/components/alert/style/css'
-import 'element-plus/es/components/button/style/css'
+import { ElStep, ElSteps, ElTable, ElTableColumn } from 'element-plus'
 import 'element-plus/es/components/step/style/css'
 import 'element-plus/es/components/steps/style/css'
 import 'element-plus/es/components/table/style/css'
 import 'element-plus/es/components/table-column/style/css'
-import 'element-plus/es/components/upload/style/css'
+
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -18,7 +17,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import '@/shadcn.css'
 import StockLogo from '../components/StockLogo.vue'
 import { UploadFilled } from '@element-plus/icons-vue'
-import { readStatement } from '../api/hsbcStatement'
+import { confirmStatements, readStatement } from '../api/hsbcStatement'
 import { useBeijingTheme } from '../useBeijingTheme'
 
 const route = useRoute()
@@ -34,35 +33,65 @@ const drafts = ref([])
 const records = computed(() => drafts.value.filter(row => row.symbol === route.params.symbol))
 const manualNotice = ref('')
 const form = reactive({ side: 'BUY', tradeDate: '', quantity: 1, price: '', note: '' })
-const rows = ref([])
-const skipped = ref(0)
+const batches = ref([])
+const rows = computed(() => batches.value.flatMap(batch => batch.rows))
 const busy = ref(false)
-const error = ref('')
-async function processFile({ raw }) {
-  if (!raw || busy.value) return
-  error.value = ''
-  if (!/\.pdf$/i.test(raw.name) || raw.size > 15 * 1024 * 1024) {
-    error.value = '请选择 15 MB 以内的 PDF 文件。'
+async function processFiles(files) {
+  if (busy.value || !files.length) return
+  if (files.length > 12) {
+    toast.error('一次最多选择 12 份 PDF。')
+    return
+  }
+  batches.value = []
+  busy.value = true
+  try {
+    for (const file of files) {
+      const batch = { name: file.name, rows: [], skipped: 0, status: '' }
+      if (!/\.pdf$/i.test(file.name) || !file.size || file.size > 15 * 1024 * 1024) {
+        batch.status = '请选择 15 MB 以内的非空 PDF 文件。'
+      } else {
+        try {
+          Object.assign(batch, await readStatement(file))
+          if (!batch.rows.length) batch.status = '未识别到可导入的汇丰美元证券交易。'
+        } catch (failure) {
+          batch.status = failure.response?.status === 422 ? '无法读取该 PDF。' : failure.message
+        }
+      }
+      batches.value.push(batch)
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+function selectFiles(event) {
+  const files = Array.from(event.target.files)
+  event.target.value = ''
+  return processFiles(files)
+}
+
+async function saveStatements() {
+  if (busy.value || !rows.value.length) return
+  if (rows.value.length > 5000) {
+    toast.error('一次最多保存 5000 笔交易，请分批上传。')
     return
   }
   busy.value = true
   try {
-    const preview = await readStatement(raw)
-    rows.value = preview.rows
-    skipped.value = preview.skipped
-    if (!rows.value.length) error.value = '未识别到可导入的汇丰美元证券交易。'
-  } catch {
-    error.value = '无法读取该 PDF，请确认它可打开并且含有可选中的文字。'
+    const result = await confirmStatements(rows.value)
+    toast.success('已保存 ' + result.inserted + ' 笔，跳过重复 ' + result.duplicates + ' 笔。')
+    batches.value = []
+  } catch (failure) {
+    toast.error(failure.response?.status === 409 ? '同一流水号的交易内容不一致，请核对结单。' : failure.message)
   } finally {
     busy.value = false
   }
 }
 function addManualPreview() {
-  error.value = ''
   const symbol = String(route.params.symbol ?? '')
   if (manual.value && (!/^[A-Z][A-Z0-9.]{0,15}$/.test(symbol) || !form.tradeDate ||
       !Number.isInteger(Number(form.quantity)) || Number(form.quantity) <= 0 || !(Number(form.price) > 0))) {
-    error.value = '请填写有效代码、日期、整数股数量和成交价格。'
+    toast.error('请填写有效代码、日期、整数股数量和成交价格。')
     return
   }
   if (manual.value) {
@@ -71,11 +100,7 @@ function addManualPreview() {
     return
   }
 }
-function reset() {
-  rows.value = []
-  skipped.value = 0
-  error.value = ''
-}
+function reset() { batches.value = [] }
 </script>
 
 <template>
@@ -88,8 +113,6 @@ function reset() {
       <RouterLink :to="{ name: 'home' }" aria-label="返回首页">×</RouterLink>
     </header>
     <main>
-      <p v-if="manual && error" class="trade-error" role="alert">{{ error }}</p>
-      <ElAlert v-if="!manual && error" :title="error" type="error" :closable="false" show-icon />
       <Tabs v-if="manual" v-model="tradeTab" class="trade-tabs">
         <TabsList class="trade-tab-list" aria-label="手动交易">
           <TabsTrigger value="entry">录入</TabsTrigger>
@@ -146,46 +169,78 @@ function reset() {
         </ul>
       </TabsContent>
       </Tabs>
-      <section v-else-if="rows.length">
-        <h1>核对交易</h1>
-        <p>当前仅预览，尚未保存到数据库。</p>
-        <p>识别 {{ rows.length }} 笔交易<span v-if="skipped">，另有 {{ skipped }} 笔未识别，请与原结单核对</span>。</p>
-        <ElTable :data="rows" max-height="460">
-          <ElTableColumn prop="symbol" label="代码" />
-          <ElTableColumn label="方向"><template #default="{ row }">{{ row.side === 'BUY' ? '买入' : '卖出' }}</template></ElTableColumn>
-          <ElTableColumn prop="tradeDate" label="成交日期" min-width="115" />
-          <ElTableColumn prop="quantity" label="股数" />
-          <ElTableColumn prop="price" label="单价（USD）" />
-          <ElTableColumn prop="settlementAmount" label="交收金额" />
-        </ElTable>
-        <div class="actions"><ElButton :disabled="busy" @click="reset">重新选择</ElButton></div>
-      </section>
-      <section v-else class="upload">
-        <h1>添加汇丰结单</h1>
-        <p>上传带文字层的汇丰 PDF，解析后可预览交易。</p>
-        <ElUpload drag accept=".pdf" :auto-upload="false" :show-file-list="false" :disabled="busy" :on-change="processFile">
-          <UploadFilled width="44" />
-          <strong>{{ busy ? '正在解析…' : '拖放 PDF 到这里，或点击选择文件' }}</strong>
-        </ElUpload>
-      </section>
+      <div v-else>
+        <section v-if="batches.length">
+          <div class="preview-heading">
+            <h1>核对交易</h1>
+            <Button variant="outline" :disabled="busy" @click="reset">重新选择</Button>
+          </div>
+          <details v-for="(batch, index) in batches" :key="index" open>
+            <summary>{{ batch.name }} · {{ batch.rows.length }} 笔<span v-if="batch.skipped"> · {{ batch.skipped }} 笔未识别</span></summary>
+            <p v-if="batch.status">{{ batch.status }}</p>
+            <ElTable v-if="batch.rows.length" :data="batch.rows" max-height="360">
+              <ElTableColumn prop="symbol" label="代码" />
+              <ElTableColumn label="方向"><template #default="{ row }">{{ row.side === 'BUY' ? '买入' : '卖出' }}</template></ElTableColumn>
+              <ElTableColumn prop="tradeDate" label="成交日期" min-width="115" />
+              <ElTableColumn prop="quantity" label="股数" />
+              <ElTableColumn prop="price" label="单价（USD）" />
+              <ElTableColumn prop="settlementAmount" label="交收金额" />
+            </ElTable>
+          </details>
+          <div class="actions">
+            <Button class="confirm-save" :disabled="busy || !rows.length" @click="saveStatements">确认保存 {{ rows.length }} 笔</Button>
+          </div>
+        </section>
+        <section v-else class="upload">
+          <h1>添加汇丰结单</h1>
+          <p>一次最多选择 12 份带文字层的 PDF，每份不超过 15 MB。</p>
+          <div class="batch-drop" @dragover.prevent @drop.prevent="processFiles(Array.from($event.dataTransfer.files))">
+            <UploadFilled width="44" aria-hidden="true" />
+            <strong>{{ busy ? '正在处理…' : '将汇丰 PDF 拖放到这里' }}</strong>
+            <span v-if="!busy">或点击此区域选择文件</span>
+            <input class="file-picker" type="file" aria-label="选择汇丰 PDF 文件" accept=".pdf" multiple :disabled="busy" @change="selectFiles" />
+          </div>
+        </section>
+      </div>
     </main>
   </div>
 </template>
 
 <style scoped>
+.batch-drop {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  width: min(100%, 760px);
+  min-height: clamp(220px, 28vh, 300px);
+  margin: 32px auto 0;
+  padding: 24px;
+  border: 2px dashed var(--line);
+  background: var(--panel);
+  border-radius: 16px;
+}
+.batch-drop span { opacity: .72; }
+.batch-drop:hover, .batch-drop:focus-within { border-color: #5289e8; }
+.file-picker { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.file-picker:disabled { cursor: wait; }
+details { margin: 16px 0; }
+summary { cursor: pointer; padding: 12px; font-size: 18px; font-weight: 700; }
 .trade-import { --bg: #f5f8fb; --ink: #182438; --panel: white; --line: #d7e1ec; min-height: 100vh; background: var(--bg); color: var(--ink); }
 .trade-import.dark { --bg: #0b111a; --ink: #edf4ff; --panel: #151f30; --line: #334359; --el-text-color-primary: var(--ink); --el-text-color-regular: #c0cee2; --el-fill-color-blank: var(--panel); --el-fill-color-light: #1b2940; --el-bg-color: var(--panel); --el-border-color: var(--line); --el-border-color-lighter: var(--line); }
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px clamp(16px, 7vw, 96px); border-bottom: 1px solid var(--line); }
 header a { font-size: 26px; color: inherit; text-decoration: none; }
 header :deep(.el-steps) { width: min(410px, 65%); background: var(--panel); padding-inline: 10px; }
 main { width: min(900px, 92%); margin: 40px auto; }
-.upload, .complete { text-align: center; }
-.upload :deep(.el-upload-dragger) { margin-top: 20px; padding: 65px 18px; border-radius: 16px; border-color: var(--line); background: var(--panel); color: var(--ink); }
-.upload strong { display: block; margin-top: 12px; }
+.upload { text-align: center; }
 .upload svg { color: #5289e8; }
 .manual { max-width: 420px; margin: auto; }
 .actions { display: flex; justify-content: flex-end; margin-top: 18px; }
-.complete a { margin-inline-start: 16px; color: inherit; }
+.preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.preview-heading h1 { margin: 0; }
+.confirm-save { background: #2563eb; border-color: #2563eb; color: #fff; }
+.confirm-save:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
 .trade-heading {
   --name-line-height: 2.4rem;
   --ticker-line-height: 1.5rem;
@@ -227,7 +282,6 @@ main { width: min(900px, 92%); margin: 40px auto; }
 .manual-actions { display: grid; gap: 10px; margin-top: 28px; }
 .manual-actions > * { border-radius: 28px; min-height: 46px; font-weight: 700; }
 .manual-actions a { background: var(--panel); color: var(--ink); text-decoration: none; }
-.trade-error { color: #d54359; text-align: center; }
 .trade-tabs :deep(.trade-tab-list) { width: 100%; height: auto; padding: 4px; border-radius: 32px; background: var(--panel); border: 1px solid var(--line); margin-bottom: 28px; }
 .trade-tab-list :deep([role=tab]) { min-height: 42px; border: 0; border-radius: 28px; color: var(--trade-muted); background: transparent; box-shadow: none; }
 .trade-tab-list :deep([data-state=active]) { background: var(--bg); color: var(--trade-primary); font-weight: 700; }
@@ -239,4 +293,7 @@ main { width: min(900px, 92%); margin: 40px auto; }
 .record-values strong.sell { color: #d54359; }
 .dark .record-values strong.sell { color: #ff7284; }
 .manual-history small { color: var(--trade-muted); }
+header :deep(.el-step__head.is-success .el-step__icon-inner svg) {
+  scale: 1.45;
+}
 </style>

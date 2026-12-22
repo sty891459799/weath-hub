@@ -22,7 +22,8 @@
     "reka-ui": "^2.12.0",
     "tailwind-merge": "^3.7.3",
     "vue": "^3.5.13",
-    "vue-router": "^4.6.5"
+    "vue-router": "^4.6.5",
+    "vue-sonner": "^2.1.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

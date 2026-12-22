@@ -11,6 +11,7 @@ const router = createRouter({
     { path: '/login', name: 'login', component: () => import('./views/Auth.vue') },
     { path: '/trades/manual/:symbol([A-Z][A-Z0-9.]{0,15})', name: 'manual-trade', component: () => import('./views/TradeImport.vue') },
     { path: '/trades/import', name: 'trade-import', component: () => import('./views/TradeImport.vue') },
+    { path: '/trades/records', name: 'trade-records', component: () => import('./views/TradeRecords.vue') },
     { path: '/home', name: 'home', component: () => import('./views/Home.vue') },
     { path: '/settings', name: 'settings', component: () => import('./views/Settings.vue') },
     { path: '/settings/currency', name: 'currency-settings', component: () => import('./views/Settings.vue') },
@@ -38,9 +39,5 @@ router.beforeEach(async to => {
   }
   if (!username.value && to.name !== 'login') return { name: 'login' }
   if (username.value && to.name === 'login') return { name: 'home' }
-})
-router.afterEach(to => {
-  const titles = { home: '投资组合', settings: '设置', 'currency-settings': '货币与投资组合' }
-  document.title = (to.name === 'market-detail' ? to.params.symbol : titles[to.name] || '登录') + ' · HolyXie'
 })
 export default router

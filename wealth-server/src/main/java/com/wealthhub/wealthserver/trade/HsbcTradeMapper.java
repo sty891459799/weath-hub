@@ -1,0 +1,32 @@
+package com.wealthhub.wealthserver.trade;
+
+import com.wealthhub.wealthserver.trade.dto.ImportedTrade;
+import com.wealthhub.wealthserver.trade.dto.StatementPreview.Row;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.List;
+
+@Mapper
+public interface HsbcTradeMapper {
+    String ROW_FIELDS = """
+            symbol, side, trade_date AS tradeDate, settlement_date AS settlementDate,
+            CAST(price AS CHAR) AS price, quantity, CAST(settlement_amount AS CHAR) AS settlementAmount,
+            source_ref AS sourceRef
+            """;
+
+    @Insert("""
+            INSERT INTO hsbc_trade (user_id, source_ref, symbol, side, trade_date, settlement_date,
+                                    price, quantity, settlement_amount, imported_at)
+            VALUES (#{userId}, #{row.sourceRef}, #{row.symbol}, #{row.side}, #{row.tradeDate},
+                    #{row.settlementDate}, #{row.price}, #{row.quantity}, #{row.settlementAmount}, UTC_TIMESTAMP(3))
+            """)
+    void insert(long userId, Row row);
+
+    @Select("SELECT " + ROW_FIELDS + " FROM hsbc_trade WHERE user_id = #{userId} AND source_ref = #{ref} FOR UPDATE")
+    Row findForUpdate(long userId, String ref);
+
+    @Select("SELECT " + ROW_FIELDS + ", DATE_FORMAT(imported_at, '%Y-%m-%dT%H:%i:%sZ') AS importedAt FROM hsbc_trade WHERE user_id = #{userId} ORDER BY trade_date DESC, source_ref")
+    List<ImportedTrade> list(long userId);
+}

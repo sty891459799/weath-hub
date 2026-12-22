@@ -1,4 +1,5 @@
 <script setup>
+import { toast } from 'vue-sonner'
 
 import { ref, nextTick } from 'vue'
 import { ElButton, ElDialog } from 'element-plus'
@@ -37,8 +38,6 @@ function openTrade([symbol, name]) {
   return router.push({ name: 'manual-trade', params: { symbol }, query: { name } })
 }
 const updateOpen = ref(false)
-const periods = ['近5条','近22条','近66条','近252条']
-const period = ref(0)
 const { dark, setTheme } = useBeijingTheme()
 const hidden = ref(false)
 const cash = ref(0)
@@ -57,6 +56,7 @@ function saveCash() {
   const input = String(cashDraft.value).trim()
   if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(input)) {
     cashError.value = '请输入有效的港币金额，最多两位小数。'
+    toast.error(cashError.value)
     return
   }
   cash.value = Number(input)
@@ -68,7 +68,6 @@ const tabs = ['投资组合','股息']
 const router = useRouter()
 function selectTab(tab) {
   title.value = tab
-  period.value = 0
 }
 function selectStock([symbol, name]) {
   return router.push({ name: 'market-detail', params: { type: 'stock', symbol }, query: { name } })
@@ -94,7 +93,6 @@ function selectStock([symbol, name]) {
         <h2 id="cash-heading">现金余额</h2>
         <Label for="cash-input">金额（HKD）</Label>
         <Input id="cash-input" v-model="cashDraft" inputmode="decimal" autofocus :aria-invalid="Boolean(cashError)" />
-        <p v-if="cashError" role="alert">{{ cashError }}</p>
         <div class="cash-actions">
           <Button type="button" @click="cashDialog.close()">取消</Button>
           <Button type="submit">确认</Button>
@@ -110,12 +108,10 @@ function selectStock([symbol, name]) {
         </div>
         <p>{{ title === '股息' ? '累计股息' : '总资产' }} · 暂无{{ title === '股息' ? '分红' : '持仓' }}数据</p>
         <div class="chart">
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" :aria-label="periods[period] + '走势'">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="投资组合走势">
             <polyline points="0,50 100,50" vector-effect="non-scaling-stroke" />
           </svg>
-          <small>{{ periods[period] }} · 暂无记录</small>
         </div>
-        <nav class="ranges"><button v-for="(item,i) in periods" :key="item" :class="{ active: period === i }" @click="period = i">{{ item }}</button></nav>
         <div v-if="title === '投资组合'" class="summary">
           <article>分析<TrendCharts class="card-icon" aria-hidden="true" /></article>
           <article class="cash-card"><button type="button" @click="openCash">现金<b>{{ hidden ? '••••' : cashFormat.format(cash) }}</b></button></article>
@@ -169,14 +165,10 @@ button.active,nav button:hover { background: var(--hover); color: var(--ink); }
 .portfolio-tabs button[aria-pressed="true"] { background: #2563eb; color: #fff; }
 .portfolio-tabs button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 .balance { gap: 16px; margin: 42px 0 0; }
-.balance button, p, small, article,.ranges { color: var(--muted); }
+.balance button, p, small, article { color: var(--muted); }
 .chart { height: clamp(185px,31vh,370px); position: relative; margin: 24px 0; background: repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 25%); }
-.chart small { position: absolute; right: 0; bottom: 0; }
 .chart svg { height: 100%; width: 100%; }
 polyline { fill: none; stroke: var(--trend); stroke-width: 2; }
-.ranges { justify-content: space-between; flex-wrap: wrap; }
-.ranges button { padding: 8px 12px; border-radius: 24px; font-size: 14px; font-weight: normal; }
-.ranges .active { background: var(--ink); color: var(--bg); }
 .summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 34px; }
 .holdings { grid-column: 1 / -1; min-width: 0; }
 .holdings h2 { padding: 0; margin-bottom: 12px; border: 0; font-size: 22px; }
@@ -204,7 +196,6 @@ small { display: block; font-size: 12px; font-weight: normal; margin-top: 3px; }
   .summary { gap: 6px; }
   article { padding: 14px 8px; font-size: 12px; }
   b { font-size: 14px; }
-  .ranges button { padding: 7px 5px; font-size: 12px; }
 
 }
 @media(max-width: 480px) {

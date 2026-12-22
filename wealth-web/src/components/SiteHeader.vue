@@ -10,7 +10,7 @@ import 'element-plus/es/components/popover/style/css'
 import MarketSearch from './MarketSearch.vue'
 import router, { username, notice } from '../router'
 import { logout } from '../api/auth'
-import { Settings } from 'lucide-vue-next'
+import { History, Settings } from 'lucide-vue-next'
 import { UserFilled, SwitchButton, Upload } from '@element-plus/icons-vue'
 import { stocks } from './watchlistData'
 
@@ -57,6 +57,7 @@ async function signOut() {
           <div class="theme-row"><span>深色模式</span><ElSwitch :model-value="dark" aria-label="深色模式" @change="emit('theme-change', $event)" /></div>
         </div>
         <button class="profile-logout" @click="router.push({ name: 'trade-import' })"><Upload width="18" height="18" aria-hidden="true" />导入交易</button>
+        <button class="profile-logout" @click="router.push({ name: 'trade-records' })"><History :size="18" aria-hidden="true" />导入记录</button>
         <button class="profile-logout" @click="router.push({ name: 'settings' })"><Settings :size="18" aria-hidden="true" />设置</button>
         <button class="profile-logout" :disabled="busy" @click="signOut"><SwitchButton width="18" height="18" />退出登录</button>
       </ElPopover>
