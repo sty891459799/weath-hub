@@ -18,7 +18,21 @@ const selected = ref(3)
 const hovered = ref()
 const ranges = computed(() => rangesFor(props.rows))
 const bars = computed(() => props.rows.every(r => [r.open,r.high,r.low,r.close].every(Number.isFinite)))
-const current = computed(() => hovered.value ?? props.rows.at(-1))
+const priceText = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const tooltipStyle = computed(() => {
+  if (!hovered.value) return {}
+  const { point } = hovered.value
+  const plotWidth = canvas.value.clientWidth
+  const plotHeight = canvas.value.clientHeight
+  const tooltipWidth = Math.min(184, plotWidth - 16)
+  const left = point.x + 14 + tooltipWidth <= plotWidth - 8
+    ? point.x + 14 : point.x - 14 - tooltipWidth
+  return {
+    width: tooltipWidth + 'px',
+    left: Math.max(8, left) + 'px',
+    top: Math.max(8, Math.min(point.y - 24, plotHeight - 150)) + 'px',
+  }
+})
 const up = '#00b391'
 const down = '#f44b60'
 let chart, series, markers
@@ -52,7 +66,18 @@ function draw() {
     })))
   }
   markers = createSeriesMarkers(series, tradesFor(props.rows, props.trades, props.symbol))
-  chart.subscribeCrosshairMove(e => { hovered.value = props.rows[e.logical] })
+  chart.subscribeCrosshairMove(({ logical, point }) => {
+    const row = props.rows[logical]
+    if (!row || !point) {
+      hovered.value = undefined
+      return
+    }
+    const previous = props.rows[logical - 1]
+    const close = row.close ?? row.value
+    const previousClose = previous?.close ?? previous?.value
+    const rate = previousClose > 0 ? (close / previousClose - 1) * 100 : null
+    hovered.value = { row, point, rate }
+  })
   chart.timeScale().subscribeVisibleLogicalRangeChange(range => { visibleRange.value = range })
   width.value = chart.timeScale().width()
   chart.timeScale().subscribeSizeChange(w => { width.value = w })
@@ -142,11 +167,6 @@ onBeforeUnmount(() => {
       </template>
       <button class="expand" @click="toggleFull"><FullScreen width="16" />{{ full ? '退出全屏' : '完整图表' }}</button>
     </div>
-    <div class="legend">
-      {{ current.date }}
-      <template v-if="bars">开 {{ current.open }}　高 {{ current.high }}　低 {{ current.low }}　收 {{ current.close }}　量 {{ current.volume?.toLocaleString() ?? '—' }}</template>
-      <template v-else>数值 {{ current.value }}</template>
-    </div>
     <div v-if="full && (shiftHeld || selection)" class="reading" role="status">
       <template v-if="selection">
         {{ selection.first.date }} ({{ selection.first.value }}) → {{ selection.last.date }} ({{ selection.last.value }})
@@ -156,8 +176,25 @@ onBeforeUnmount(() => {
       </template>
       <template v-else>在图上按住并拖动，比较两日收盘价</template>
     </div>
-    <div class="plot">
+    <div class="plot" @pointerleave="hovered = undefined">
       <div ref="canvas" class="canvas"></div>
+      <div v-if="hovered && !shiftHeld" class="chart-tooltip" :style="tooltipStyle">
+        <strong>{{ hovered.row.date }}</strong>
+        <dl>
+          <dt>涨跌幅</dt>
+          <dd :class="{ gain: hovered.rate > 0, loss: hovered.rate < 0 }">
+            {{ hovered.rate === null ? '—' : signed(hovered.rate, 2) + '%' }}
+          </dd>
+          <template v-if="bars">
+            <dt>最高</dt><dd>{{ priceText.format(hovered.row.high) }}</dd>
+            <dt>最低</dt><dd>{{ priceText.format(hovered.row.low) }}</dd>
+            <dt>收盘</dt><dd>{{ priceText.format(hovered.row.close) }}</dd>
+          </template>
+          <template v-else>
+            <dt>数值</dt><dd>{{ hovered.row.value }}</dd>
+          </template>
+        </dl>
+      </div>
       <div v-if="full" class="overlay" :class="{ active: shiftHeld }" :style="{ width: width + 'px' }"
         @pointerdown="begin" @pointermove="move" @pointerup="move">
         <div v-if="selection" class="band" :class="{ loss: selection.change < 0 }" :style="band"></div>
@@ -185,6 +222,12 @@ button:hover, [aria-pressed=true] { background: var(--panel); }
 .expand { margin-left: auto; border: 1px solid var(--line); font-size: 14px; }
 .legend, a { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .legend { margin: 14px 0; line-height: 1.7; }
+.chart-tooltip { position: absolute; z-index: 4; pointer-events: none; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; }
+.chart-tooltip dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; margin: 6px 0 0; }
+.chart-tooltip dt { color: var(--muted); }
+.chart-tooltip dd { margin: 0; text-align: right; }
+.chart-tooltip .gain { color: var(--trend); }
+.chart-tooltip .loss { color: #e34558; }
 .plot { position: relative; height: clamp(290px, 43vh, 550px); }
 .full .plot { flex: 1; min-height: 170px; }
 nav { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); margin: 16px 0; }

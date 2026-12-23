@@ -1,5 +1,6 @@
 package com.wealthhub.wealthserver.trade;
 
+import com.wealthhub.wealthserver.trade.dto.ImportedTradePage;
 import com.wealthhub.wealthserver.trade.dto.ImportedTrade;
 import com.wealthhub.wealthserver.trade.dto.StatementPreview.Row;
 import com.wealthhub.wealthserver.user.SysUserMapper;
@@ -46,6 +47,17 @@ public class HsbcTradeService {
 
     public List<ImportedTrade> list(String username) {
         return trades.list(userId(username));
+    }
+
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public ImportedTradePage page(String username, String symbol, String side, java.time.LocalDate from,
+                                  java.time.LocalDate to, int page, int size) {
+        long id = userId(username);
+        long total = trades.count(id, symbol, side, from, to);
+        long offset = (page - 1L) * size;
+        var items = offset < total ? trades.page(id, symbol, side, from, to, size, offset)
+                : List.<ImportedTrade>of();
+        return new ImportedTradePage(items, total, page, size);
     }
 
     private long userId(String username) {

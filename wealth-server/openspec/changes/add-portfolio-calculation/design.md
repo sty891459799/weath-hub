@@ -85,3 +85,7 @@ Q 为股数，C 为剩余总成本，q 为本次股数，p 为成交单价。下
 
 已登录用户通过 POST /api/v1/trades/hsbc/preview 上传 multipart 字段 file。服务端用 PDFBox 解析带文字层的汇丰 PDF，上限 15 MiB。返回 rows 和 skipped，包含美元整数股买卖的原始流水号、成交与交割日期、股数、价格及交割额。支持卖出股数尾随负号。仅生成预览，不保存文件或交易，不计算盈亏。股息、基金、OCR 与确认入库保留为后续任务。
 `hsbc_trade.imported_at` 记录首次确认入库的 UTC 时间。历史记录时间保留为空，查询返回带 UTC 标记的导入时间，导入记录页转为北京时间，金额显示两位小数。
+
+### 导入记录分页
+
+新增 GET /api/v1/trades/hsbc/trades/page，接收 page、size、symbol、side、from、to，返回 items、total、page、size。页码从 1 开始，默认每页 20 条，上限 100 条。筛选和分页在当前用户的数据范围内执行，按成交日期倒序、流水号正序稳定排序。原列表接口保留。

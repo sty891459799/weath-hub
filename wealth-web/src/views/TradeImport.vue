@@ -33,13 +33,14 @@ const drafts = ref([])
 const records = computed(() => drafts.value.filter(row => row.symbol === route.params.symbol))
 const manualNotice = ref('')
 const form = reactive({ side: 'BUY', tradeDate: '', quantity: 1, price: '', note: '' })
+const maxFiles = 20
 const batches = ref([])
 const rows = computed(() => batches.value.flatMap(batch => batch.rows))
 const busy = ref(false)
 async function processFiles(files) {
   if (busy.value || !files.length) return
-  if (files.length > 12) {
-    toast.error('一次最多选择 12 份 PDF。')
+  if (files.length > maxFiles) {
+    toast.error(`一次最多选择 ${maxFiles} 份 PDF。`)
     return
   }
   batches.value = []
@@ -193,7 +194,7 @@ function reset() { batches.value = [] }
         </section>
         <section v-else class="upload">
           <h1>添加汇丰结单</h1>
-          <p>一次最多选择 12 份带文字层的 PDF，每份不超过 15 MB。</p>
+          <p>一次最多选择 {{ maxFiles }} 份带文字层的 PDF，每份不超过 15 MB。</p>
           <div class="batch-drop" @dragover.prevent @drop.prevent="processFiles(Array.from($event.dataTransfer.files))">
             <UploadFilled width="44" aria-hidden="true" />
             <strong>{{ busy ? '正在处理…' : '将汇丰 PDF 拖放到这里' }}</strong>

@@ -13,3 +13,7 @@ export function confirmStatements(rows) {
 export function listStatements() {
   return http.get('/trades/hsbc/trades')
 }
+
+export function pageStatements(params, signal) {
+  return http.get('/trades/hsbc/trades/page', { params, signal })
+}

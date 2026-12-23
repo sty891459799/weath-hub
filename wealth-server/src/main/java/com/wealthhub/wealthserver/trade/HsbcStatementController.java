@@ -1,5 +1,6 @@
 package com.wealthhub.wealthserver.trade;
 
+import com.wealthhub.wealthserver.trade.dto.ImportedTradePage;
 import com.wealthhub.wealthserver.trade.dto.ImportedTrade;
 import com.wealthhub.wealthserver.trade.dto.StatementPreview;
 import org.springframework.http.HttpStatus;
@@ -8,6 +9,9 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.time.LocalDate;
+import java.util.Locale;
+import org.springframework.format.annotation.DateTimeFormat;
 import java.util.List;
 import java.security.Principal;
 
@@ -31,6 +35,24 @@ public class HsbcStatementController {
     @GetMapping("/trades")
     public List<ImportedTrade> trades(Principal principal) {
         return trades.list(principal.getName());
+    }
+
+    @GetMapping("/trades/page")
+    public ImportedTradePage page(
+            Principal principal,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "") String symbol,
+            @RequestParam(defaultValue = "") String side,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        String query = symbol.strip().toUpperCase(Locale.ROOT);
+        if (page < 1 || size < 1 || size > 100 || query.length() > 16
+                || !(side.isEmpty() || side.equals("BUY") || side.equals("SELL"))
+                || (from != null && to != null && from.isAfter(to))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid trade filters or pagination");
+        }
+        return trades.page(principal.getName(), query, side, from, to, page, size);
     }
 
     @PostMapping(value = "/preview", consumes = "multipart/form-data")

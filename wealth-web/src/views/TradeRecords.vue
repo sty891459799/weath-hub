@@ -1,12 +1,12 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import TradeDatePicker from '@/components/ui/TradeDatePicker.vue'
 import SiteHeader from '../components/SiteHeader.vue'
-import { listStatements } from '../api/hsbcStatement'
+import { pageStatements } from '../api/hsbcStatement'
 import { useBeijingTheme } from '../useBeijingTheme'
 
 const { dark, setTheme } = useBeijingTheme()
@@ -15,15 +15,12 @@ const rows = ref([])
 const loading = ref(true)
 const failed = ref(false)
 const invalidRange = computed(() => filters.from && filters.to && filters.from > filters.to)
-const filtered = computed(() => {
-  const symbol = filters.symbol.trim().toUpperCase()
-  if (invalidRange.value) return []
-  return rows.value.filter(row =>
-    row.symbol.includes(symbol) &&
-    (!filters.side || row.side === filters.side) &&
-    (!filters.from || row.tradeDate >= filters.from) &&
-    (!filters.to || row.tradeDate <= filters.to))
-})
+const page = ref(1)
+const total = ref(0)
+const size = 20
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / size)))
+let activeFilters = { ...filters }
+let pendingRequest
 const dateTime = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium',
 })
@@ -44,22 +41,48 @@ function importTime(value) {
 
 function reset() {
   Object.assign(filters, { symbol: '', side: '', from: '', to: '' })
+  applyFilters()
+}
+
+function applyFilters() {
+  if (invalidRange.value) return
+  activeFilters = { ...filters, symbol: filters.symbol.trim().toUpperCase() }
+  page.value = 1
+  loadRecords()
+}
+
+function goToPage(nextPage) {
+  page.value = nextPage
+  loadRecords()
 }
 
 async function loadRecords() {
+  pendingRequest?.abort()
+  const request = new AbortController()
+  pendingRequest = request
   loading.value = true
   failed.value = false
   try {
-    rows.value = await listStatements()
+    const result = await pageStatements({ ...activeFilters, page: page.value, size }, request.signal)
+    if (request.signal.aborted) return
+    total.value = result.total
+    if (page.value > pageCount.value) {
+      page.value = pageCount.value
+      await loadRecords()
+      return
+    }
+    rows.value = result.items
   } catch (error) {
+    if (request.signal.aborted) return
     failed.value = true
     toast.error(error.message)
   } finally {
-    loading.value = false
+    if (pendingRequest === request) loading.value = false
   }
 }
 
 onMounted(loadRecords)
+onBeforeUnmount(() => pendingRequest?.abort())
 </script>
 
 <template>
@@ -67,7 +90,7 @@ onMounted(loadRecords)
     <SiteHeader :dark="dark" @theme-change="setTheme" @brand-click="$router.push({ name: 'home' })" />
     <main>
       <h1>导入记录</h1>
-      <div class="filters" aria-label="交易筛选">
+      <form class="filters" aria-label="交易筛选" @submit.prevent="applyFilters">
         <div><Label for="record-symbol">股票代码</Label><Input id="record-symbol" v-model="filters.symbol" placeholder="例如 AAPL" /></div>
         <div>
           <Label for="record-side">交易方向</Label>
@@ -79,8 +102,9 @@ onMounted(loadRecords)
         </div>
         <div><Label for="record-from">成交日期起</Label><TradeDatePicker id="record-from" v-model="filters.from" :dark="dark" /></div>
         <div><Label for="record-to">成交日期止</Label><TradeDatePicker id="record-to" v-model="filters.to" :dark="dark" /></div>
-        <Button variant="outline" @click="reset">重置</Button>
-      </div>
+        <Button type="submit" class="filter-button" :disabled="Boolean(invalidRange)">筛选</Button>
+        <Button type="button" class="reset-button" variant="outline" @click="reset">重置</Button>
+      </form>
       <p v-if="invalidRange" role="status">开始日期不能晚于结束日期。</p>
       <p v-if="loading" role="status">正在加载导入记录…</p>
       <Button v-else-if="failed" variant="outline" @click="loadRecords">重新加载</Button>
@@ -91,14 +115,19 @@ onMounted(loadRecords)
             <th>单价（USD）</th><th>交收金额（USD）</th><th>导入时间（北京时间）</th>
           </tr></thead>
           <tbody>
-            <tr v-for="row in filtered" :key="row.sourceRef">
+            <tr v-for="row in rows" :key="row.sourceRef">
               <td>{{ row.symbol }}</td><td>{{ row.side === 'BUY' ? '买入' : '卖出' }}</td>
               <td>{{ row.tradeDate }}</td><td>{{ row.quantity }}</td><td>{{ formatUsd(row.price) }}</td>
               <td>{{ formatUsd(row.settlementAmount) }}</td><td>{{ importTime(row.importedAt) }}</td>
             </tr>
-            <tr v-if="!filtered.length"><td colspan="7">没有符合条件的记录</td></tr>
+            <tr v-if="!rows.length"><td colspan="7">没有符合条件的记录</td></tr>
           </tbody>
         </table>
+        <nav v-if="total" class="pagination" aria-label="导入记录分页">
+          <span>共 {{ total }} 笔 · 第 {{ page }} / {{ pageCount }} 页</span>
+          <Button variant="outline" :disabled="page <= 1" @click="goToPage(page - 1)">上一页</Button>
+          <Button variant="outline" :disabled="page >= pageCount" @click="goToPage(page + 1)">下一页</Button>
+        </nav>
       </div>
     </main>
   </div>
@@ -111,9 +140,16 @@ main { width: min(1180px, 94%); margin-inline: auto; padding-block: 32px; }
 h1 { margin: 0 0 24px; }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 16px; align-items: end; margin-bottom: 24px; }
 .filters > div { display: grid; gap: 8px; min-width: 0; }
+.filter-button { background: #2563eb; border-color: #2563eb; color: #fff; }
+.filter-button:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
+.reset-button { background: var(--panel); border-color: #2563eb; color: #1d4ed8; }
+.reset-button:hover:not(:disabled) { background: #eff6ff; color: #1d4ed8; }
+.dark .reset-button { border-color: #60a5fa; color: #93c5fd; }
+.dark .reset-button:hover:not(:disabled) { background: #1e3a5f; color: #bfdbfe; }
 select { min-height: 36px; border: 1px solid var(--line); border-radius: 6px; padding-inline: 10px; background: var(--panel); color: var(--ink); }
 .records-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
 th, td { padding: 12px 16px; border-bottom: 1px solid var(--line); }
 tbody tr:last-child td { border-bottom: 0; }
+.pagination { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 12px 16px; flex-wrap: wrap; }
 </style>

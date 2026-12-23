@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 public class HsbcStatementService {
     private static final Pattern SECTION = Pattern.compile("(?i)Transaction\\s+summary");
     private static final Pattern REFERENCE = Pattern.compile("(?i)Reference:\\s*([A-Z0-9-]+)\\s+Type:\\s*([A-Z]+)");
-    private static final Pattern SECURITY = Pattern.compile("(?m)^\\h*([A-Z][A-Z0-9.]{0,15})\\h+[^()\\r\\n]*?\\((SHS|UNT)\\)");
+    private static final Pattern SECURITY = Pattern.compile("(?m)^\\h*([A-Z][A-Z0-9.]{0,15})\\h+[^\\r\\n]*?\\((SHS|UNT)\\)");
     private static final String DATE = "(\\d{1,2}[A-Z]{3}(?:\\d{4}|\\d{2}))";
     private static final Pattern TRADE = Pattern.compile(DATE + "\\s+" + DATE
             + "\\s+USD\\s+([0-9,.]+)\\s+(-?[0-9,]+-?)\\s+USD\\s+(-?[0-9,.]+)\\s*$");
@@ -33,15 +33,18 @@ public class HsbcStatementService {
         try (var document = Loader.loadPDF(pdf)) {
             var stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);
+            String symbol = null;
             for (int page = 1; page <= document.getNumberOfPages(); page++) {
                 stripper.setStartPage(page);
                 stripper.setEndPage(page);
                 var sections = SECTION.split(stripper.getText(document), 2);
-                if (sections.length != 2) continue;
+                if (sections.length != 2) {
+                    symbol = null;
+                    continue;
+                }
 
                 String section = sections[1];
                 var references = REFERENCE.matcher(section);
-                String symbol = null;
                 int cursor = 0;
                 while (references.find()) {
                     String block = section.substring(cursor, references.start());

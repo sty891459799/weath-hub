@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Mapper
@@ -15,6 +16,22 @@ public interface HsbcTradeMapper {
             CAST(price AS CHAR) AS price, quantity, CAST(settlement_amount AS CHAR) AS settlementAmount,
             source_ref AS sourceRef
             """;
+
+    String FILTERS = """
+             FROM hsbc_trade WHERE user_id = #{userId}
+             <if test="symbol != ''">AND LOCATE(#{symbol}, symbol) &gt; 0</if>
+             <if test="side != ''">AND side = #{side}</if>
+             <if test="from != null">AND trade_date &gt;= #{from}</if>
+             <if test="to != null">AND trade_date &lt;= #{to}</if>
+            """;
+
+    @Select("<script>SELECT COUNT(*) " + FILTERS + "</script>")
+    long count(long userId, String symbol, String side, LocalDate from, LocalDate to);
+
+    @Select("<script>SELECT " + ROW_FIELDS + ", DATE_FORMAT(imported_at, '%Y-%m-%dT%H:%i:%sZ') AS importedAt "
+            + FILTERS + " ORDER BY trade_date DESC, source_ref LIMIT #{size} OFFSET #{offset}</script>")
+    List<ImportedTrade> page(long userId, String symbol, String side, LocalDate from, LocalDate to,
+                             int size, long offset);
 
     @Insert("""
             INSERT INTO hsbc_trade (user_id, source_ref, symbol, side, trade_date, settlement_date,
