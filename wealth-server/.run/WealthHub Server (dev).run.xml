@@ -1,5 +1,10 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="WealthHub Server (dev)" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+    <envs>
+      <env name="WEALTH_QUOTES_REFRESH_ENABLED" value="true" />
+      <env name="RABBITMQ_USERNAME" value="wealth" />
+      <env name="RABBITMQ_PASSWORD" value="wealth-local-dev" />
+    </envs>
     <module name="wealth-server" />
     <option name="PROGRAM_PARAMETERS" value="--spring.profiles.active=dev --spring.config.additional-location=file:./config/application-secret.yaml" />
     <option name="SPRING_BOOT_MAIN_CLASS" value="com.wealthhub.wealthserver.WealthServerApplication" />

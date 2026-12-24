@@ -1,7 +1,7 @@
 <script setup>
 import { toast } from 'vue-sonner'
 
-import { ref, nextTick } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, nextTick } from 'vue'
 import { ElButton, ElDialog } from 'element-plus'
 import 'element-plus/es/components/dialog/style/css'
 import 'element-plus/es/components/button/style/css'
@@ -9,16 +9,119 @@ import { useRouter } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import '@/shadcn.css'
 
 import { useBeijingTheme } from '../useBeijingTheme'
-import { dividendCurrency, formatCurrency, portfolioCurrency } from '../currencyPreferences'
+import { dividendCurrency, formatCurrency } from '../currencyPreferences'
 import SiteHeader from '../components/SiteHeader.vue'
 import Watchlist from '../components/Watchlist.vue'
 
 import { View, Hide, TrendCharts, Document, Search } from '@element-plus/icons-vue'
 
 import MarketSearch from '../components/MarketSearch.vue'
+import http from '../api/http'
+
+const holdingRows = ref([])
+const holdingLoading = ref(true)
+const holdingError = ref(false)
+const quotes = ref({})
+const names = ref({})
+const request = new AbortController()
+const openHoldings = computed(() => holdingRows.value.filter(row => row.quantity !== 0))
+const holdingsTab = ref('open')
+const closedHoldings = computed(() => holdingRows.value.filter(row => row.quantity === 0))
+const visibleHoldings = computed(() => holdingsTab.value === 'open' ? openHoldings.value : closedHoldings.value)
+const holdingColumns = [
+  { label: '代码' }, { label: '名称' }, { label: '收盘价' }, { label: '变动' },
+  { label: '持有数量', value: row => row.quantity },
+  { label: '平均成本价', value: row => row.averageCost },
+  { label: '市值' },
+  { label: '已实现盈亏', value: row => row.realizedPnl },
+  { label: '交易总盈亏', value: profit },
+  { label: '持仓占比', value: weightOf },
+]
+const holdingSort = shallowRef({ column: null, descending: true })
+const sortedHoldings = computed(() => {
+  const { column, descending } = holdingSort.value
+  if (!column) return visibleHoldings.value
+  const read = row => {
+    const value = column.value(row)
+    return value == null || !Number.isFinite(Number(value)) ? null : Number(value)
+  }
+  return visibleHoldings.value.map(row => ({ row, value: read(row) }))
+    .sort((a, b) => {
+      if (a.value == null) return b.value == null ? 0 : 1
+      if (b.value == null) return -1
+      return descending ? b.value - a.value : a.value - b.value
+    })
+    .map(item => item.row)
+})
+
+function sortHoldings(column) {
+  holdingSort.value = {
+    column,
+    descending: holdingSort.value.column !== column || !holdingSort.value.descending,
+  }
+}
+
+const pricedMarketValue = computed(() => openHoldings.value.reduce((sum, row) => sum + (valueOf(row) ?? 0), 0))
+const marketValue = computed(() => openHoldings.value.length && openHoldings.value.every(row => valueOf(row) != null)
+  ? pricedMarketValue.value : null)
+
+function weightOf(row) {
+  const value = valueOf(row)
+  return row.quantity !== 0 && value != null && pricedMarketValue.value > 0
+    ? value / pricedMarketValue.value * 100 : null
+}
+
+function holdingWeight(row) {
+  const weight = weightOf(row)
+  return weight == null ? '—' : weight.toFixed(2) + '%'
+}
+
+function valueOf(row) {
+  const price = quotes.value[row.symbol]?.close
+  return price == null || row.quantity == null ? null : row.quantity * price
+}
+
+function money(value) {
+  return value == null ? '—' : formatCurrency(Number(value), 'USD')
+}
+
+function profit(row) {
+  const value = row.quantity === 0 ? 0 : valueOf(row)
+  return value == null || row.cost == null || row.realizedPnl == null
+    ? null : Number(row.realizedPnl) + value - Number(row.cost)
+}
+
+function quoteChange(symbol) {
+  const change = quotes.value[symbol]?.change
+  return change == null ? '—' : (change * 100).toFixed(2) + '%'
+}
+
+async function loadHoldings() {
+  try {
+    const snapshot = await http.get('/trades/hsbc/holdings/snapshot', { signal: request.signal })
+    if (request.signal.aborted) return
+    holdingRows.value = snapshot.holdings
+    names.value = snapshot.names ?? {}
+    quotes.value = Object.fromEntries(snapshot.holdings.flatMap(({ symbol }) => {
+      const quote = snapshot.quotes[symbol] ?? quotes.value[symbol]
+      return quote ? [[symbol, quote]] : []
+    }))
+  } catch (error) {
+    if (!request.signal.aborted) {
+      holdingError.value = true
+      toast.error(error.message)
+    }
+  } finally {
+    holdingLoading.value = false
+  }
+}
+
+onMounted(loadHoldings)
+onBeforeUnmount(() => request.abort())
 const tradeSearch = ref()
 const choosingStock = ref(false)
 const pendingSearch = ref(false)
@@ -44,8 +147,8 @@ const cash = ref(0)
 const cashDialog = ref()
 const cashDraft = ref('')
 const cashError = ref('')
-const cashFormat = new Intl.NumberFormat('en-HK', {
-  style: 'currency', currency: 'HKD', currencyDisplay: 'narrowSymbol',
+const cashFormat = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD',
 })
 function openCash() {
   cashDraft.value = cash.value.toFixed(2)
@@ -55,7 +158,7 @@ function openCash() {
 function saveCash() {
   const input = String(cashDraft.value).trim()
   if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(input)) {
-    cashError.value = '请输入有效的港币金额，最多两位小数。'
+    cashError.value = '请输入有效的美元金额，最多两位小数。'
     toast.error(cashError.value)
     return
   }
@@ -91,7 +194,7 @@ function selectStock([symbol, name]) {
     <dialog ref="cashDialog" class="cash-dialog" aria-labelledby="cash-heading">
       <form @submit.prevent="saveCash">
         <h2 id="cash-heading">现金余额</h2>
-        <Label for="cash-input">金额（HKD）</Label>
+        <Label for="cash-input">金额（USD）</Label>
         <Input id="cash-input" v-model="cashDraft" inputmode="decimal" autofocus :aria-invalid="Boolean(cashError)" />
         <div class="cash-actions">
           <Button type="button" @click="cashDialog.close()">取消</Button>
@@ -103,10 +206,11 @@ function selectStock([symbol, name]) {
       <section>
         <h1>{{ title }}</h1>
         <nav class="portfolio-tabs" aria-label="投资组合视图"><button v-for="tab in tabs" :key="tab" :aria-pressed="title === tab" @click="selectTab(tab)">{{ tab }}</button></nav>
-        <div class="balance">{{ hidden ? '••••••' : formatCurrency(0, title === '股息' ? dividendCurrency : portfolioCurrency) }}
+        <div class="balance">{{ hidden ? '••••••' : title === '股息' ? formatCurrency(0, dividendCurrency) : money(marketValue) }}
           <button :aria-label="hidden ? '显示金额' : '隐藏金额'" @click="hidden = !hidden"><component :is="hidden ? Hide : View" width="21" /></button>
         </div>
-        <p>{{ title === '股息' ? '累计股息' : '总资产' }} · 暂无{{ title === '股息' ? '分红' : '持仓' }}数据</p>
+        <p v-if="title === '股息'">累计股息 · 暂无分红数据</p>
+        <p v-else>股票市值（USD）{{ marketValue == null && openHoldings.length ? ' · 部分持仓缺少估值数据' : '' }}</p>
         <div class="chart">
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="投资组合走势">
             <polyline points="0,50 100,50" vector-effect="non-scaling-stroke" />
@@ -122,19 +226,42 @@ function selectStock([symbol, name]) {
       <Watchlist class="home-watchlist" @select="selectStock" />
       <section v-if="title === '投资组合'" class="holdings" aria-labelledby="holdings-title">
         <h2 id="holdings-title">股票持仓</h2>
+        <Tabs v-model="holdingsTab" class="holdings-tabs">
+          <TabsList aria-label="股票列表">
+            <TabsTrigger value="open">当前持仓</TabsTrigger>
+            <TabsTrigger value="closed">清仓股票列表</TabsTrigger>
+          </TabsList>
+        <TabsContent :key="holdingsTab" :value="holdingsTab">
+        <p v-if="holdingsTab === 'open' && marketValue == null && pricedMarketValue > 0">部分股票缺少估值，持仓占比按已有市值计算。</p>
         <div class="table-scroll" tabindex="0" role="region" aria-label="股票持仓表格">
           <table aria-labelledby="holdings-title">
             <thead>
               <tr>
-                <th v-for="column in ['代码', '名称', '价格', '变动', '持有数量', '平均成本价', '市值', '今日盈亏', '总盈亏金额', '持仓占比']"
-                  :key="column" scope="col">{{ column }}</th>
+                <th v-for="column in holdingColumns" :key="column.label" scope="col"
+                  :aria-sort="holdingSort.column === column ? (holdingSort.descending ? 'descending' : 'ascending') : undefined">
+                  <button v-if="column.value" type="button" class="sort-heading" @click="sortHoldings(column)">
+                    {{ column.label }}
+                    <span aria-hidden="true">{{ holdingSort.column === column ? (holdingSort.descending ? '↓' : '↑') : '↕' }}</span>
+                  </button>
+                  <template v-else>{{ column.label }}</template>
+                </th>
               </tr>
             </thead>
             <tbody>
-              <tr><td colspan="10">暂无录入的股票持仓</td></tr>
+              <tr v-for="row in sortedHoldings" :key="row.symbol">
+                <td>{{ row.symbol }}</td><td>{{ names[row.symbol] || row.symbol }}</td>
+                <td>{{ money(quotes[row.symbol]?.close) }}<small v-if="quotes[row.symbol]">{{ quotes[row.symbol].date }}</small></td>
+                <td>{{ quoteChange(row.symbol) }}</td><td>{{ row.quantity ?? '—' }}</td>
+                <td>{{ money(row.averageCost) }}</td><td>{{ money(row.quantity === 0 ? 0 : valueOf(row)) }}</td>
+                <td>{{ money(row.realizedPnl) }}</td><td>{{ money(profit(row)) }}</td>
+                <td>{{ holdingWeight(row) }}</td>
+              </tr>
+              <tr v-if="!visibleHoldings.length"><td colspan="10">{{ holdingLoading ? '正在加载…' : holdingError ? '持仓加载失败' : holdingsTab === 'closed' ? '暂无清仓股票' : '暂无录入的股票持仓' }}</td></tr>
             </tbody>
           </table>
         </div>
+        </TabsContent>
+        </Tabs>
       </section>
     </main>
   </div>
@@ -177,7 +304,11 @@ polyline { fill: none; stroke: var(--trend); stroke-width: 2; }
 .holdings th, .holdings td { padding: 13px 10px; border-bottom: 1px solid var(--line); }
 .holdings th { text-align: right; font-size: 13px; font-weight: 600; color: var(--muted); }
 .holdings th:nth-child(-n+2) { text-align: left; }
-.holdings td { text-align: left; color: var(--muted); }
+.holdings td { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.holdings td:nth-child(-n+2) { text-align: left; }
+.holdings td[colspan] { text-align: center; }
+.holdings-tabs { margin-bottom: 12px; }
+.holdings-tabs :deep([data-state="active"][role="tab"]) { background: #2563eb; color: #fff; }
 article { background: var(--panel); border-radius: 12px; }
 .light .summary article,
 .light .home-watchlist {
@@ -222,4 +353,6 @@ small { display: block; font-size: 12px; font-weight: normal; margin-top: 3px; }
 .cash-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 .cash-actions button { padding: 8px 16px; border-radius: 20px; background: var(--hover); }
 .cash-actions button[type=submit] { background: #087866; color: white; }
+.sort-heading { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.sort-heading:hover, th[aria-sort] .sort-heading { color: var(--ink); }
 </style>

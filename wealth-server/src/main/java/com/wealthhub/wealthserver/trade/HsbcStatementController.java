@@ -22,9 +22,22 @@ public class HsbcStatementController {
 
     private final HsbcTradeService trades;
 
-    public HsbcStatementController(HsbcStatementService service, HsbcTradeService trades) {
+    private final StockHoldingsService holdings;
+
+    public HsbcStatementController(HsbcStatementService service, HsbcTradeService trades, StockHoldingsService holdings) {
         this.service = service;
         this.trades = trades;
+        this.holdings = holdings;
+    }
+
+    @GetMapping("/holdings")
+    public List<StockHoldingsService.Holding> holdings(Principal principal) {
+        return holdings.list(principal.getName());
+    }
+
+    @GetMapping("/holdings/snapshot")
+    public StockHoldingsService.PortfolioSnapshot portfolioSnapshot(Principal principal) {
+        return holdings.snapshot(principal.getName());
     }
 
     @PostMapping("/confirm")

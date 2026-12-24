@@ -1,10 +1,22 @@
 server:
   address: 127.0.0.1
 spring:
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    connection-timeout: 2s
+    listener:
+      simple:
+        prefetch: 1
   datasource:
     url: jdbc:mysql://127.0.0.1:3306/wealth_hub
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+wealth:
+  quotes:
+    refresh-enabled: ${WEALTH_QUOTES_REFRESH_ENABLED:false}
 management:
   health:
     redis:

@@ -9,7 +9,6 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.Pattern;
-import org.springframework.context.annotation.Profile;
 
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.context.event.EventListener;
@@ -18,7 +17,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
-@Profile("dev")
 public class StockSearchService {
     public record Stock(String symbol, String name, String exchange, String chineseName) {}
     public record Results(List<Stock> items, boolean partial) {}
@@ -28,6 +26,10 @@ public class StockSearchService {
     private static final Set<String> TYPES = Set.of("Common Stock", "American Depositary Receipt",
             "Depositary Receipt", "REIT", "Preferred Stock", "Limited Partnership");
     private static final String STOCKS = "https://api.twelvedata.com/stocks?country=United%20States";
+    private static final String ETFS = "https://api.twelvedata.com/etf?country=United%20States";
+    private volatile Map<String, String> etfNames = Map.of();
+    private Instant nextEtfAttempt = Instant.EPOCH;
+
     private static final String CHINESE = "https://searchapi.eastmoney.com/api/suggest/get?type=14&count=40&input=";
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
     private final ObjectMapper json;
@@ -69,6 +71,51 @@ public class StockSearchService {
                 LOG.log(System.Logger.Level.WARNING, "股票目录更新失败 " + ex.getClass().getSimpleName());
             }
         });
+    }
+
+    @EventListener(ContextRefreshedEvent.class)
+    public synchronized void warmEtfs() {
+        if (Instant.now().isBefore(nextEtfAttempt)) return;
+        nextEtfAttempt = Instant.now().plusSeconds(60);
+        CompletableFuture.runAsync(() -> {
+            try {
+                var names = new HashMap<String, String>();
+                for (var row : fetch(ETFS, 25).path("data")) {
+                    String symbol = row.path("symbol").asText("");
+                    String name = row.path("name").asText("");
+                    if (symbol.matches("[A-Z][A-Z0-9.]{0,15}") && !name.isBlank()
+                            && "USD".equals(row.path("currency").asText(""))) {
+                        names.putIfAbsent(symbol, name);
+                    }
+                }
+                if (names.isEmpty()) throw new IOException("empty ETF directory");
+                etfNames = Map.copyOf(names);
+                synchronized (this) { nextEtfAttempt = Instant.now().plus(Duration.ofDays(1)); }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            } catch (IOException | RuntimeException ex) {
+                LOG.log(System.Logger.Level.WARNING, "ETF 目录更新失败 " + ex.getClass().getSimpleName());
+            }
+        });
+    }
+
+    public Map<String, String> namesFor(Collection<String> symbols) {
+        if (symbols.isEmpty()) return Map.of();
+        warmUp();
+        warmEtfs();
+        var stocks = directory.stocks();
+        var etfs = etfNames;
+        var names = new HashMap<String, String>();
+        for (String symbol : symbols) {
+            var stock = stocks.get(symbol);
+            String name = "";
+            if (stock != null) {
+                name = !stock.chineseName().isBlank() ? stock.chineseName() : stock.name();
+            }
+            if (name.isBlank()) name = etfs.get(symbol);
+            if (name != null && !name.isBlank()) names.put(symbol, name);
+        }
+        return names;
     }
 
     private JsonNode fetch(String url, int seconds) throws IOException, InterruptedException {

@@ -111,6 +111,12 @@ WealthHub 用一套账本管理汇丰美股、支付宝基金和招商银行储�
 
 ## 技术方案
 
+### 本地收盘行情刷新
+
+在 MySQL 执行 [收盘行情建表脚本](wealth-server/sql/08_closing_quote_snapshot.sql)，启动 RabbitMQ，在 Spring Boot 的 `dev` 环境设置 `WEALTH_QUOTES_REFRESH_ENABLED=true` 并重启。默认连本机 `127.0.0.1:5672`。需要覆盖时可设置 `RABBITMQ_HOST`、`RABBITMQ_PORT`、`RABBITMQ_USERNAME` 和 `RABBITMQ_PASSWORD`。
+
+后端在纽约时间周一至周五 16:30 发出一次定时检查信号，启动和导入交易成功后也会检查。休市日无新日线时保留最近一次发布的快照。首页读取已发布的 MySQL 数据。首次还在准备行情时，持仓会正常显示，暂不可用的价格为「—」。
+
 采用前后端分离架构。业务逻辑集中在一个 Spring Boot 应用，按账户、交易、行情、估值和结算分模块。未来移动端复用同一套 REST API。
 
 ~~~mermaid

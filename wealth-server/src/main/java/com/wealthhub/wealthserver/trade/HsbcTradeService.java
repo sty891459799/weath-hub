@@ -5,6 +5,7 @@ import com.wealthhub.wealthserver.trade.dto.ImportedTrade;
 import com.wealthhub.wealthserver.trade.dto.StatementPreview.Row;
 import com.wealthhub.wealthserver.user.SysUserMapper;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,10 +19,12 @@ import java.util.List;
 public class HsbcTradeService {
     private final HsbcTradeMapper trades;
     private final SysUserMapper users;
+    private final ApplicationEventPublisher events;
 
-    public HsbcTradeService(HsbcTradeMapper trades, SysUserMapper users) {
+    public HsbcTradeService(HsbcTradeMapper trades, SysUserMapper users, ApplicationEventPublisher events) {
         this.trades = trades;
         this.users = users;
+        this.events = events;
     }
 
     @Transactional
@@ -42,8 +45,11 @@ public class HsbcTradeService {
                 }
             }
         }
+        if (inserted > 0) events.publishEvent(new TradesImported());
         return new ImportResult(inserted, rows.size() - inserted);
     }
+
+    public record TradesImported() {}
 
     public List<ImportedTrade> list(String username) {
         return trades.list(userId(username));

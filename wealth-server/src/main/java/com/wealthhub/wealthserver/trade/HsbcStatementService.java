@@ -27,39 +27,91 @@ public class HsbcStatementService {
     private static final DateTimeFormatter FULL_DATE = dateFormat(false);
     private static final DateTimeFormatter SHORT_DATE = dateFormat(true);
 
+    private static final Pattern CHARGES = Pattern.compile("(?i)Charges\\s+and\\s+income\\s+summary");
+    private static final Pattern ENTRY = Pattern.compile("(?m)^\\h*" + DATE + "\\h+");
+    private static final Pattern DATE_PAIR = Pattern.compile(DATE + "\\s+" + DATE);
+    private static final Pattern FOREIGN_CURRENCY = Pattern.compile(DATE + "\\s+" + DATE + "\\s+(?!USD\\b)[A-Z]{3}\\b");
+    private static final Pattern BANK = Pattern.compile("(?i)\\bHSBC\\b|Hongkong and Shanghai Banking Corporation|\\bINVSTM0011\\b");
+    private static final Pattern PORTFOLIO = Pattern.compile("(?i)Portfolio\\s+(?:summary|details)");
+    private static final Pattern PERIOD = Pattern.compile("(?i)Period\\s*:\\s*From\\b");
+
     public StatementPreview preview(byte[] pdf) throws IOException {
         var rows = new ArrayList<StatementPreview.Row>();
-        int skipped = 0;
+        int skipped = 0, dividends = 0, fees = 0, other = 0, unsupported = 0;
+        boolean bank = false, period = false, portfolio = false, activity = false;
         try (var document = Loader.loadPDF(pdf)) {
             var stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);
             String symbol = null;
+            boolean fund = false;
             for (int page = 1; page <= document.getNumberOfPages(); page++) {
                 stripper.setStartPage(page);
                 stripper.setEndPage(page);
-                var sections = SECTION.split(stripper.getText(document), 2);
+                String text = stripper.getText(document);
+                bank |= BANK.matcher(text).find();
+                period |= PERIOD.matcher(text).find();
+                portfolio |= PORTFOLIO.matcher(text).find();
+
+                var charges = CHARGES.split(text, 2);
+                if (charges.length == 2) {
+                    activity = true;
+                    var entries = ENTRY.matcher(charges[1]);
+                    var starts = new ArrayList<Integer>();
+                    while (entries.find()) starts.add(entries.start());
+                    starts.add(charges[1].length());
+                    for (int i = 0; i + 1 < starts.size(); i++) {
+                        String entry = charges[1].substring(starts.get(i), starts.get(i + 1)).toUpperCase(Locale.ROOT);
+                        if (entry.contains("DIVIDEND")) dividends++;
+                        else if (Pattern.compile("\\b(?:FEE|CHARGE|COMMISSION|TAX)\\b").matcher(entry).find()) fees++;
+                        else other++;
+                    }
+                }
+                var sections = SECTION.split(charges[0], 2);
                 if (sections.length != 2) {
                     symbol = null;
+                    fund = false;
                     continue;
                 }
 
+                activity = true;
                 String section = sections[1];
                 var references = REFERENCE.matcher(section);
                 int cursor = 0;
                 while (references.find()) {
                     String block = section.substring(cursor, references.start());
                     cursor = references.end();
+                    var dates = DATE_PAIR.matcher(block);
+                    int candidates = 0;
+                    while (dates.find()) candidates++;
+                    skipped += Math.max(0, candidates - 1);
+
                     var securities = SECURITY.matcher(block);
                     while (securities.find()) {
-                        symbol = "SHS".equals(securities.group(2)) ? securities.group(1) : null;
+                        symbol = securities.group(1);
+                        fund = "UNT".equals(securities.group(2));
                     }
-                    var row = parseTrade(block, symbol, references.group(1), references.group(2));
-                    if (row == null) skipped++;
-                    else rows.add(row);
+                    String type = references.group(2).toUpperCase(Locale.ROOT);
+                    if ("PUR".equals(type) || "SAL".equals(type)) {
+                        if (fund || FOREIGN_CURRENCY.matcher(block).find()) unsupported++;
+                        else {
+                            var row = parseTrade(block, symbol, references.group(1), type);
+                            if (row == null) skipped++;
+                            else rows.add(row);
+                        }
+                    } else {
+                        other++;
+                    }
                 }
+                var remaining = DATE_PAIR.matcher(section.substring(cursor));
+                while (remaining.find()) skipped++;
             }
         }
-        return new StatementPreview(rows, skipped);
+        if (!(bank && period && (portfolio || activity))) {
+            return new StatementPreview(java.util.List.of(), 0, StatementPreview.Status.UNRECOGNIZED, 0, 0, 0, 0);
+        }
+        var status = skipped > 0 ? StatementPreview.Status.PARTIAL
+                : rows.isEmpty() ? StatementPreview.Status.NO_TRADES : StatementPreview.Status.SUCCESS;
+        return new StatementPreview(rows, skipped, status, dividends, fees, other, unsupported);
     }
 
     private StatementPreview.Row parseTrade(String block, String symbol, String reference, String type) {

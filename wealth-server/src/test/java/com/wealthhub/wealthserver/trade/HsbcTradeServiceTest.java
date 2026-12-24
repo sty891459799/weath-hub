@@ -1,0 +1,96 @@
+package com.wealthhub.wealthserver.trade;
+
+import com.wealthhub.wealthserver.trade.dto.StatementPreview.Row;
+import com.wealthhub.wealthserver.user.SysUser;
+import com.wealthhub.wealthserver.user.SysUserMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+class HsbcTradeServiceTest {
+    private final HsbcTradeMapper trades = mock(HsbcTradeMapper.class);
+    private final SysUserMapper users = mock(SysUserMapper.class);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+    private final SimpleTransactionStatus transaction = new SimpleTransactionStatus();
+    private HsbcTradeService service;
+
+    @BeforeEach
+    void setUp() {
+        var user = new SysUser();
+        user.setId(7L);
+        user.setEnabled(true);
+        when(users.findByUsername("demo")).thenReturn(user);
+        when(manager.getTransaction(any())).thenReturn(transaction);
+        var proxy = new ProxyFactory(new HsbcTradeService(trades, users, events));
+        var interceptor = new TransactionInterceptor();
+        interceptor.setTransactionManager(manager);
+        interceptor.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        proxy.addAdvice(interceptor);
+        service = (HsbcTradeService) proxy.getProxy();
+    }
+
+    @Test
+    void insertsNewTradeAndPublishesRefresh() {
+        var row = row("A", "100");
+        assertEquals(new HsbcTradeService.ImportResult(1, 0), service.save("demo", List.of(row)));
+        verify(trades).insert(7L, row);
+        verify(events).publishEvent(new HsbcTradeService.TradesImported());
+        verify(manager).commit(transaction);
+    }
+
+    @Test
+    void skipsIdenticalTradeWithoutPublishingRefresh() {
+        var row = row("A", "100");
+        doThrow(new DuplicateKeyException("duplicate")).when(trades).insert(7L, row);
+        when(trades.findForUpdate(7L, row.sourceRef())).thenReturn(row("A", "100.00"));
+
+        assertEquals(new HsbcTradeService.ImportResult(0, 1), service.save("demo", List.of(row)));
+        verifyNoInteractions(events);
+        verify(manager).commit(transaction);
+    }
+
+    @Test
+    void conflictAfterInsertTriggersTransactionRollback() {
+        var first = row("A", "100");
+        var conflict = row("B", "100");
+        doThrow(new DuplicateKeyException("duplicate")).when(trades).insert(7L, conflict);
+        when(trades.findForUpdate(7L, conflict.sourceRef())).thenReturn(row("B", "101"));
+
+        var error = assertThrows(ResponseStatusException.class, () -> service.save("demo", List.of(conflict, first)));
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        var order = inOrder(trades);
+        order.verify(trades).insert(7L, first);
+        order.verify(trades).insert(7L, conflict);
+        verify(manager).rollback(transaction);
+        verify(manager, never()).commit(any());
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void rejectsEmptyBatchBeforeLookingUpUser() {
+        var error = assertThrows(ResponseStatusException.class, () -> service.save("demo", List.of()));
+        assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
+        verifyNoInteractions(users, trades, events);
+    }
+
+    private static Row row(String ref, String price) {
+        var day = LocalDate.of(2026, 1, 20);
+        return new Row("MSFT", "BUY", day, day.plusDays(1), price, 1, price, "HSBC:" + ref);
+    }
+}

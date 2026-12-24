@@ -34,6 +34,12 @@ const records = computed(() => drafts.value.filter(row => row.symbol === route.p
 const manualNotice = ref('')
 const form = reactive({ side: 'BUY', tradeDate: '', quantity: 1, price: '', note: '' })
 const maxFiles = 20
+const previewLabels = {
+  NO_TRADES: '确认无可导入买卖',
+  UNRECOGNIZED: '无法识别结单',
+  PARTIAL: '买卖解析有失败',
+  SUCCESS: '成功解析',
+}
 const batches = ref([])
 const rows = computed(() => batches.value.flatMap(batch => batch.rows))
 const busy = ref(false)
@@ -53,7 +59,6 @@ async function processFiles(files) {
       } else {
         try {
           Object.assign(batch, await readStatement(file))
-          if (!batch.rows.length) batch.status = '未识别到可导入的汇丰美元证券交易。'
         } catch (failure) {
           batch.status = failure.response?.status === 422 ? '无法读取该 PDF。' : failure.message
         }
@@ -177,8 +182,16 @@ function reset() { batches.value = [] }
             <Button variant="outline" :disabled="busy" @click="reset">重新选择</Button>
           </div>
           <details v-for="(batch, index) in batches" :key="index" open>
-            <summary>{{ batch.name }} · {{ batch.rows.length }} 笔<span v-if="batch.skipped"> · {{ batch.skipped }} 笔未识别</span></summary>
-            <p v-if="batch.status">{{ batch.status }}</p>
+            <summary>
+              {{ batch.name }} · {{ previewLabels[batch.status] ?? '上传未完成' }}
+              <template v-if="previewLabels[batch.status]"> · {{ batch.rows.length }} 笔可导入</template>
+            </summary>
+            <p v-if="batch.skipped">有 {{ batch.skipped }} 笔买卖未能解析，请核对原结单。</p>
+            <p v-if="batch.unsupported">已跳过 {{ batch.unsupported }} 笔超出支持范围的买卖（如港币基金）。</p>
+            <p v-if="batch.dividends || batch.fees || batch.otherNonTrades">
+              非交易项（仅统计） · 股息 {{ batch.dividends }} 笔 · 费用 {{ batch.fees }} 笔 · 其他 {{ batch.otherNonTrades }} 笔
+            </p>
+            <p v-if="batch.status && !previewLabels[batch.status]">{{ batch.status }}</p>
             <ElTable v-if="batch.rows.length" :data="batch.rows" max-height="360">
               <ElTableColumn prop="symbol" label="代码" />
               <ElTableColumn label="方向"><template #default="{ row }">{{ row.side === 'BUY' ? '买入' : '卖出' }}</template></ElTableColumn>
