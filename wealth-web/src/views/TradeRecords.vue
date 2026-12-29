@@ -16,6 +16,7 @@ const sideItems = [
 const recordColumns = [
   { accessorKey: 'symbol', header: '股票代码' },
   { accessorKey: 'side', header: '交易方向' },
+  { id: 'source', header: '导入方式' },
   { accessorKey: 'tradeDate', header: '成交日期' },
   { accessorKey: 'quantity', header: '股数' },
   { accessorKey: 'price', header: '单价（USD）' },
@@ -120,6 +121,11 @@ onBeforeUnmount(() => pendingRequest?.abort())
       <div v-else class="records-table">
         <UTable :columns="recordColumns" :data="rows" empty="没有符合条件的记录" aria-label="已导入交易">
           <template #side-cell="{ row }">{{ row.original.side === 'BUY' ? '买入' : '卖出' }}</template>
+          <template #source-cell="{ row }">
+            <UBadge variant="soft" :color="row.original.importSource === 'MANUAL' ? 'primary' : 'neutral'">
+              {{ { MANUAL: '手工录入', PDF: 'PDF 导入' }[row.original.importSource] ?? '—' }}
+            </UBadge>
+          </template>
           <template #price-cell="{ row }">{{ formatUsd(row.original.price) }}</template>
           <template #settlementAmount-cell="{ row }">{{ formatUsd(row.original.settlementAmount) }}</template>
           <template #importedAt-cell="{ row }">{{ importTime(row.original.importedAt) }}</template>

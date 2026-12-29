@@ -1,22 +1,18 @@
 <script setup>
 import { useToast } from '@nuxt/ui/composables'
 import { computed, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import TradeDatePicker from '@/components/TradeDatePicker.vue'
 import StockLogo from '../components/StockLogo.vue'
-import { confirmStatements, readStatement } from '../api/hsbcStatement'
+import { confirmStatements, readStatement, saveManualTrade } from '../api/hsbcStatement'
 import { useBeijingTheme } from '../useBeijingTheme'
 
 const toast = useToast()
 const route = useRoute()
+const router = useRouter()
 const { dark } = useBeijingTheme()
 const manual = computed(() => route.name === 'manual-trade')
-const tradeTab = ref('entry')
-const tradeTabs = computed(() => [
-  { label: '录入', value: 'entry', slot: 'entry' },
-  { label: '交易记录（' + records.value.length + '）', value: 'records', slot: 'records' },
-])
 const importSteps = [{ title: '上传', value: 'upload' }, { title: '预览', value: 'preview' }]
 const previewColumns = [
   { accessorKey: 'symbol', header: '代码' },
@@ -26,15 +22,8 @@ const previewColumns = [
   { accessorKey: 'price', header: '单价（USD）' },
   { accessorKey: 'settlementAmount', header: '交收金额' },
 ]
-const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
-function displayDate(date) {
-  const [year, month, day] = date.split('-')
-  return year + '年' + Number(month) + '月' + Number(day) + '日'
-}
-const drafts = ref([])
-const records = computed(() => drafts.value.filter(row => row.symbol === route.params.symbol))
-const manualNotice = ref('')
-const form = reactive({ side: 'BUY', tradeDate: '', quantity: 1, price: '', note: '' })
+let pendingManual
+const form = reactive({ side: 'BUY', tradeDate: '', quantity: 1, price: '' })
 const maxFiles = 20
 const previewLabels = {
   NO_TRADES: '确认无可导入买卖',
@@ -90,17 +79,29 @@ async function saveStatements() {
     busy.value = false
   }
 }
-function addManualPreview() {
+async function submitManual() {
+  if (busy.value) return
   const symbol = String(route.params.symbol ?? '')
-  if (manual.value && (!/^[A-Z][A-Z0-9.]{0,15}$/.test(symbol) || !form.tradeDate ||
-      !Number.isInteger(Number(form.quantity)) || Number(form.quantity) <= 0 || !(Number(form.price) > 0))) {
+  const { side, tradeDate } = form
+  const quantity = Number(form.quantity)
+  const price = String(form.price).trim()
+  if (!/^[A-Z][A-Z0-9.]{0,15}$/.test(symbol) || !tradeDate || !Number.isInteger(quantity)
+      || quantity <= 0 || quantity > 2147483647 || !/^\d{1,14}(?:\.\d{1,10})?$/.test(price) || Number(price) <= 0) {
     toast.add({ title: '请填写有效代码、日期、整数股数量和成交价格。', color: 'error' })
     return
   }
-  if (manual.value) {
-    drafts.value.unshift({ ...form, quantity: Number(form.quantity), note: form.note.trim(), symbol, id: drafts.value.length + 1 })
-    manualNotice.value = '已添加到本页预览，刷新后清空。'
-    return
+  const payload = { symbol, side, tradeDate, quantity, price }
+  const fingerprint = JSON.stringify(payload)
+  if (pendingManual?.fingerprint !== fingerprint) pendingManual = { fingerprint, requestId: crypto.randomUUID() }
+  busy.value = true
+  try {
+    await saveManualTrade({ ...payload, requestId: pendingManual.requestId })
+    toast.add({ title: '交易已保存，可在导入记录查看。', color: 'success' })
+    await router.push({ name: 'trade-records' })
+  } catch (error) {
+    toast.add({ title: error.message, color: 'error' })
+  } finally {
+    busy.value = false
   }
 }
 function reset() { batches.value = [] }
@@ -114,9 +115,7 @@ function reset() { batches.value = [] }
       <RouterLink :to="{ name: 'home' }" aria-label="返回首页">×</RouterLink>
     </header>
     <main>
-      <UTabs v-if="manual" v-model="tradeTab" :items="tradeTabs" class="trade-tabs" aria-label="手动交易">
-        <template #entry>
-          <form class="manual" novalidate @submit.prevent="addManualPreview">
+      <form v-if="manual" class="manual" novalidate @submit.prevent="submitManual">
         <div class="trade-heading">
           <StockLogo :symbol="route.params.symbol" />
           <div>
@@ -143,29 +142,11 @@ function reset() { batches.value = [] }
           <label for="trade-date">成交日期</label>
           <TradeDatePicker id="trade-date" v-model="form.tradeDate" />
         </div>
-        <div class="trade-field">
-          <label for="trade-note">备注（选填）</label>
-          <UTextarea id="trade-note" v-model="form.note" :rows="3" maxlength="300" />
-        </div>
         <div class="manual-actions">
-          <UButton type="submit">添加到记录预览</UButton>
+          <UButton type="submit" :loading="busy" class="justify-center">保存交易</UButton>
           <UButton :to="{ name: 'home' }" color="neutral" variant="soft">取消</UButton>
         </div>
-        <p v-if="manualNotice" role="status">{{ manualNotice }}</p>
-          </form>
-        </template>
-      <template #records><div class="manual-history">
-        <h2>手动交易记录预览</h2>
-        <p v-if="!records.length">这只股票还没有手动交易记录。</p>
-        <ul v-else>
-          <li v-for="record in records" :key="record.id">
-            <span class="trade-sign" aria-hidden="true">{{ record.side === 'BUY' ? '+' : '−' }}</span>
-            <div><strong>{{ record.side === 'BUY' ? '买入' : '卖出' }}</strong><small>{{ displayDate(record.tradeDate) }}</small><small v-if="record.note" class="record-note">{{ record.note }}</small></div>
-            <div class="record-values"><strong :class="{ sell: record.side === 'SELL' }">{{ dollars.format(Number(record.price) * record.quantity * (record.side === 'SELL' ? -1 : 1)) }}</strong><small>{{ record.quantity }} 股 @ {{ dollars.format(Number(record.price)) }}</small></div>
-          </li>
-        </ul>
-      </div></template>
-      </UTabs>
+        </form>
       <div v-else>
         <section v-if="batches.length">
           <div class="preview-heading">
@@ -241,14 +222,7 @@ main { width: min(900px, 92%); margin: 40px auto; }
 }
 .trade-heading > :first-child { align-self: stretch; }
 .trade-heading p { margin: 0; line-height: var(--ticker-line-height); }
-.record-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .trade-heading h1 { margin: 0 0 var(--title-gap); font-size: 2em; line-height: var(--name-line-height); }
-.manual-history { max-width: 640px; margin: 40px auto 0; }
-.manual-history ul { padding: 0; list-style: none; }
-.manual-history li { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
-.manual-history small { display: block; margin-top: 5px; }
-.trade-sign { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 50%; }
-.record-values { margin-inline-start: auto; text-align: end; }
 .trade-side { display: flex; gap: 8px; padding: 5px; background: var(--panel); border-radius: 32px; margin: 24px 0; }
 .manual-page { --trade-primary: #007b63; --trade-primary-ink: #fff; --trade-muted: #55667b; }
 .manual-page.dark { --bg: #090e16; --trade-primary: #2ad6af; --trade-primary-ink: #072a22; --trade-muted: #a2b0c4; color-scheme: dark; }
@@ -270,12 +244,5 @@ main { width: min(900px, 92%); margin: 40px auto; }
 .manual-actions { display: grid; gap: 10px; margin-top: 28px; }
 .manual-actions > * { border-radius: 28px; min-height: 46px; font-weight: 700; }
 .manual-actions a { background: var(--panel); color: var(--ink); text-decoration: none; }
-.manual-history { max-width: none; margin-top: 0; }
-.manual-history li { padding: 18px; }
-.manual-history li > div:first-of-type { min-width: 0; }
-.record-values { flex-shrink: 0; }
-.record-values strong { color: var(--trade-primary); }
-.record-values strong.sell { color: #d54359; }
 .dark .record-values strong.sell { color: #ff7284; }
-.manual-history small { color: var(--trade-muted); }
 </style>

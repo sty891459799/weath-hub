@@ -40,6 +40,12 @@ public class HsbcStatementController {
         return holdings.snapshot(principal.getName());
     }
 
+    @PostMapping("/manual")
+    public HsbcTradeService.ImportResult manual(Principal principal,
+            @RequestBody com.wealthhub.wealthserver.trade.dto.ManualTradeRequest request) {
+        return trades.saveManual(principal.getName(), request);
+    }
+
     @PostMapping("/confirm")
     public HsbcTradeService.ImportResult confirm(Principal principal, @RequestBody List<StatementPreview.Row> rows) {
         return trades.save(principal.getName(), rows);

@@ -2,6 +2,7 @@ package com.wealthhub.wealthserver.trade;
 
 import com.wealthhub.wealthserver.trade.dto.ImportedTradePage;
 import com.wealthhub.wealthserver.trade.dto.ImportedTrade;
+import com.wealthhub.wealthserver.trade.dto.ManualTradeRequest;
 import com.wealthhub.wealthserver.trade.dto.StatementPreview.Row;
 import com.wealthhub.wealthserver.user.SysUserMapper;
 import org.springframework.dao.DuplicateKeyException;
@@ -32,11 +33,27 @@ public class HsbcTradeService {
         if (rows == null || rows.isEmpty() || rows.size() > 5000 || rows.stream().anyMatch(row -> !valid(row))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
+        return saveRows(username, rows, "PDF");
+    }
+
+    @Transactional
+    public ImportResult saveManual(String username, ManualTradeRequest request) {
+        if (request == null || request.requestId() == null || !decimal(request.price(), false)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        var amount = new BigDecimal(request.price()).multiply(BigDecimal.valueOf(request.quantity()));
+        var row = new Row(request.symbol(), request.side(), request.tradeDate(), request.tradeDate(),
+                request.price(), request.quantity(), amount.toPlainString(), "MANUAL:" + request.requestId());
+        if (!validFields(row)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        return saveRows(username, List.of(row), "MANUAL");
+    }
+
+    private ImportResult saveRows(String username, List<Row> rows, String importSource) {
         long userId = userId(username);
         int inserted = 0;
         for (Row row : rows.stream().sorted(Comparator.comparing(Row::sourceRef)).toList()) {
             try {
-                trades.insert(userId, row);
+                trades.insert(userId, row, importSource);
                 inserted++;
             } catch (DuplicateKeyException duplicate) {
                 Row existing = trades.findForUpdate(userId, row.sourceRef());
@@ -82,8 +99,12 @@ public class HsbcTradeService {
     }
 
     private static boolean valid(Row row) {
-        if (row == null || row.sourceRef() == null || !row.sourceRef().matches("HSBC:[A-Z0-9-]{1,95}")
-                || row.symbol() == null || !row.symbol().matches("[A-Z][A-Z0-9.]{0,15}")
+        return row != null && row.sourceRef() != null && row.sourceRef().matches("HSBC:[A-Z0-9-]{1,95}")
+                && validFields(row);
+    }
+
+    private static boolean validFields(Row row) {
+        if (row.symbol() == null || !row.symbol().matches("[A-Z][A-Z0-9.]{0,15}")
                 || !("BUY".equals(row.side()) || "SELL".equals(row.side()))
                 || row.quantity() <= 0 || row.tradeDate() == null || row.settlementDate() == null
                 || row.settlementDate().isBefore(row.tradeDate())) return false;

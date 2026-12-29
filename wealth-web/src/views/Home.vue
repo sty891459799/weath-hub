@@ -263,11 +263,15 @@ function selectStock([symbol, name]) {
         <UTabs :model-value="title" :items="portfolioTabs" :content="false" class="w-fit"
           :ui="tabsUi"
           aria-label="投资组合视图" @update:model-value="selectTab" />
-        <div class="balance">{{ hidden ? '••••••' : title === '股息' ? formatCurrency(0, dividendCurrency) : money(marketValue) }}
+        <div class="balance">
+          <span class="balance-amount">
+            <span :class="{ 'balance-value--hidden': hidden }">{{ title === '股息' ? formatCurrency(0, dividendCurrency) : money(marketValue) }}</span>
+            <span class="balance-mask" :class="{ 'balance-value--hidden': !hidden }">金额已隐藏</span>
+          </span>
           <button :aria-label="hidden ? '显示金额' : '隐藏金额'" @click="hidden = !hidden"><component :is="hidden ? Hide : View" width="21" /></button>
         </div>
         <p v-if="title === '股息'">累计股息 · 暂无分红数据</p>
-        <p v-else>股票市值（USD）{{ marketValue == null && openHoldings.length ? ' · 部分持仓缺少估值数据' : '' }}</p>
+        <p v-else-if="marketValue == null && openHoldings.length">部分持仓缺少估值数据</p>
         <p v-if="title === '投资组合'" class="account-pnl">
           <span>今日盈亏（USD）</span>
           <strong :class="{ positive: !hidden && dailyPnl?.amount > 0, negative: !hidden && dailyPnl?.amount < 0 }">
@@ -367,7 +371,11 @@ nav, .balance, h2 { display: flex; align-items: center; }
 
 main { width: min(1480px,94%); margin: auto; padding: 3vh 0; display: grid; grid-template-columns: minmax(0,1fr) 306px; gap: clamp(24px, 4vw, 56px); }
 h1,.balance { font-size: clamp(30px,3vw,40px); margin: 0 0 24px; font-weight: 700; letter-spacing: -1px; }
-.balance { gap: 16px; margin: 42px 0 0; }
+.balance { flex-wrap: wrap; gap: 6px 16px; margin: 42px 0 0; }
+.balance-amount { display: inline-grid; white-space: nowrap; }
+.balance-amount > span { grid-area: 1 / 1; }
+.balance-mask { align-self: center; height: 16px; font-size: 0; background: radial-gradient(circle, currentColor 5.5px, transparent 6px) left center / 20px 16px space no-repeat; }
+.balance-value--hidden { visibility: hidden; }
 .balance button, p, small, article { color: var(--muted); }
 .account-pnl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
 .account-pnl strong { color: var(--ink); font-variant-numeric: tabular-nums; }

@@ -9,12 +9,23 @@ const props = defineProps({
   rows: { type: Array, required: true },
   symbol: { type: String, required: true },
   trades: { type: Array, default: () => [] },
+  holding: Object,
   light: Boolean,
   line: Boolean,
 })
 const root = ref()
 const canvas = ref()
 const full = ref(false)
+const tradeDetails = computed(() => props.trades
+  .filter(trade => trade.symbol === props.symbol)
+  .sort((a, b) => b.date.localeCompare(a.date)))
+const tradeColumns = [
+  { accessorKey: 'date', header: '成交日期' },
+  { accessorKey: 'side', header: '方向' },
+  { accessorKey: 'quantity', header: '数量（股）' },
+  { accessorKey: 'price', header: '成交单价（USD）' },
+  { accessorKey: 'settlementAmount', header: '交收金额（USD）' },
+]
 
 const selected = ref(3)
 const hovered = ref()
@@ -193,10 +204,37 @@ onBeforeUnmount(() => {
   <div ref="root" class="market-chart" :class="{ full }">
     <div class="tools">
       <strong v-if="full">{{ symbol }}</strong>
-      <div v-if="trades.length" class="trade-legend" aria-label="交易标记">
-        <span v-for="(color, side) in tradeMarkerColors" :key="side" :style="{ '--trade-color': color }">
-          {{ side === 'BUY' ? '买入' : '卖出' }}
-        </span>
+      <div v-if="tradeDetails.length" class="trade-tools">
+        <div class="trade-legend" aria-label="交易标记">
+          <span v-for="(color, side) in tradeMarkerColors" :key="side" :style="{ '--trade-color': color }">
+            {{ side === 'BUY' ? '买入' : '卖出' }}
+          </span>
+        </div>
+        <UModal :portal="!full" :title="`${symbol} 历史交易明细`"
+          :ui="{ overlay: 'z-30 bg-[color:var(--market-search-overlay)]', content: 'z-40 sm:max-w-3xl ring-accented', body: 'min-h-0 overflow-auto' }">
+          <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-history" class="trade-history-button">历史交易明细</UButton>
+          <template #body>
+            <dl class="mb-3 flex flex-wrap gap-x-6 gap-y-2 rounded-lg bg-elevated px-3 py-2 text-sm text-black dark:bg-slate-200">
+              <div class="flex items-baseline gap-2">
+                <dt>当前持有数量（股）</dt>
+                <dd class="font-semibold tabular-nums">{{ holding?.quantity ?? '—' }}</dd>
+              </div>
+              <div class="flex items-baseline gap-2">
+                <dt>平均成本价（USD）</dt>
+                <dd class="font-semibold tabular-nums">{{ holding?.averageCost == null ? '—' : priceText.format(holding.averageCost) }}</dd>
+              </div>
+            </dl>
+            <UTable :columns="tradeColumns" :data="tradeDetails" aria-label="历史交易明细">
+              <template #side-cell="{ row }">
+                <UBadge variant="soft" :color="row.original.side === 'BUY' ? 'error' : 'info'">
+                  {{ row.original.side === 'BUY' ? '买入' : '卖出' }}
+                </UBadge>
+              </template>
+              <template #price-cell="{ row }">{{ priceText.format(row.original.price) }}</template>
+              <template #settlementAmount-cell="{ row }">{{ priceText.format(row.original.settlementAmount) }}</template>
+            </UTable>
+          </template>
+        </UModal>
       </div>
       <template v-if="full">
         <small>Shift + 拖动测量</small>
@@ -242,7 +280,7 @@ onBeforeUnmount(() => {
         <ul v-if="hoveredTrades.length" class="chart-trades">
           <li v-for="trade in hoveredTrades" :key="trade.sourceRef">
             <span class="trade-badge" :style="{ backgroundColor: tradeMarkerColors[trade.side] }">{{ trade.side === 'BUY' ? '买入' : '卖出' }}</span>
-            {{ trade.quantity }} 股 @ {{ trade.price }}
+            <span>{{ trade.quantity }} 股 @ {{ priceText.format(trade.price) }}</span>
           </li>
         </ul>
       </div>
@@ -266,7 +304,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .chart-trades { margin: 8px 0 0; padding: 0; list-style: none; max-height: 84px; overflow: hidden; }
+.chart-trades li { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
 .trade-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; }
+.trade-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .trade-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .trade-legend span::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--trade-color); }
 .trade-badge { display: inline-block; padding: 0 4px; margin-right: 3px; border-radius: 4px; color: #fff; }
@@ -274,6 +314,8 @@ onBeforeUnmount(() => {
 .full { position: fixed; inset: 0; z-index: 4000; margin: 0; display: flex; flex-direction: column; padding: 2vw; overflow: auto; }
 .tools, .expand { display: flex; align-items: center; gap: 6px; }
 button { background: transparent; color: inherit; border: 0; border-radius: 9px; padding: 9px 14px; cursor: pointer; font: inherit; }
+.trade-history-button { background: var(--ui-bg-elevated); color: var(--ui-text-toned); border-radius: 8px; padding: 5px 10px; font-size: 13px; }
+.trade-history-button:hover { background: var(--ui-bg-accented); }
 button:hover, [aria-pressed=true] { background: var(--panel); }
 .expand { margin-left: auto; border: 1px solid var(--line); font-size: 14px; }
 .legend, a { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }

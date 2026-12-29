@@ -8,7 +8,7 @@ import { measure, signed } from '../components/chartData'
 import Watchlist from '../components/Watchlist.vue'
 import StockChart from '../components/StockChart.vue'
 import { useHistory } from '../api/useHistory'
-import { listStockTrades } from '../api/hsbcStatement'
+import { listStockHoldings, listStockTrades } from '../api/hsbcStatement'
 import { useBeijingTheme } from '../useBeijingTheme'
 
 const toast = useToast()
@@ -21,8 +21,10 @@ const { dark, setTheme } = useBeijingTheme()
 const symbol = computed(() => String(route.params.symbol ?? ''))
 const isStock = computed(() => route.params.type === 'stock')
 const trades = ref([])
+const holding = ref(null)
 watch([symbol, isStock], async ([code, stock], _, onCleanup) => {
   trades.value = []
+  holding.value = null
   if (!stock || !code) return
   const request = new AbortController()
   onCleanup(() => request.abort())
@@ -31,6 +33,13 @@ watch([symbol, isStock], async ([code, stock], _, onCleanup) => {
     if (!request.signal.aborted) trades.value = rows.map(row => ({ ...row, date: row.tradeDate }))
   } catch (error) {
     if (!request.signal.aborted) toast.add({ title: '个人交易标记加载失败。' + error.message, color: 'error' })
+  }
+  if (request.signal.aborted || !trades.value.length) return
+  try {
+    const holdings = await listStockHoldings(request.signal)
+    if (!request.signal.aborted) holding.value = holdings.find(row => row.symbol === code) ?? null
+  } catch {
+    // The trade list remains available when holdings cannot be loaded.
   }
 }, { immediate: true })
 const category = computed(() => ({ stock: '股票', index: '指数', fund: '基金' })[route.params.type])
@@ -69,7 +78,8 @@ const daily = computed(() => history.value.length > 1 ? measure(history.value.at
             <div v-if="!loading" class="muted" role="status">{{ status }}</div>
           </div>
         </header>
-        <StockChart v-if="history.length" :key="symbol" :symbol="symbol" :rows="history" :trades="trades" :line="isStock" :light="!dark" />
+        <StockChart v-if="history.length" :key="symbol" :symbol="symbol" :rows="history" :trades="trades"
+          :holding="holding" :line="isStock" :light="!dark" />
       </section>
       <Watchlist class="detail-watchlist" :symbol="symbol" @select="selectWatchlistStock" />
     </main>

@@ -45,7 +45,7 @@ export function tradesFor(rows, trades, symbol) {
       shape: 'circle',
       color: tradeMarkerColors[t.side],
       label: t.side === 'BUY' ? '买入' : '卖出',
-      size: 1.3,
+      size: 0.85,
     }))
 }
 
