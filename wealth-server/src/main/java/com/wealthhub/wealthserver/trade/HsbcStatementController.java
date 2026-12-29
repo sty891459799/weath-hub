@@ -40,6 +40,12 @@ public class HsbcStatementController {
         return holdings.snapshot(principal.getName());
     }
 
+    @DeleteMapping("/manual")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteManual(Principal principal, @RequestParam String sourceRef) {
+        trades.deleteManual(principal.getName(), sourceRef);
+    }
+
     @PostMapping("/manual")
     public HsbcTradeService.ImportResult manual(Principal principal,
             @RequestBody com.wealthhub.wealthserver.trade.dto.ManualTradeRequest request) {

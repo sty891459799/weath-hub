@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useToast } from '@nuxt/ui/composables'
 import TradeDatePicker from '@/components/TradeDatePicker.vue'
 import SiteHeader from '../components/SiteHeader.vue'
-import { pageStatements } from '../api/hsbcStatement'
+import { deleteManualTrade, pageStatements } from '../api/hsbcStatement'
 import { useBeijingTheme } from '../useBeijingTheme'
 
 const { dark, setTheme } = useBeijingTheme()
@@ -22,7 +22,31 @@ const recordColumns = [
   { accessorKey: 'price', header: '单价（USD）' },
   { accessorKey: 'settlementAmount', header: '交收金额（USD）' },
   { accessorKey: 'importedAt', header: '导入时间（北京时间）' },
+  { id: 'actions', header: '操作' },
 ]
+const deleteTarget = ref(null)
+const deleting = ref(false)
+
+function setDeleteOpen(row, open) {
+  if (deleting.value || row.importSource !== 'MANUAL') return
+  if (open) deleteTarget.value = row
+  else if (deleteTarget.value?.sourceRef === row.sourceRef) deleteTarget.value = null
+}
+
+async function confirmDelete() {
+  if (!deleteTarget.value || deleting.value) return
+  deleting.value = true
+  try {
+    await deleteManualTrade(deleteTarget.value.sourceRef)
+    deleteTarget.value = null
+    toast.add({ title: '手工交易已删除', color: 'success' })
+    await loadRecords()
+  } catch (error) {
+    toast.add({ title: error.response?.status === 404 ? '这笔记录已不存在或不支持删除。' : error.message, color: 'error' })
+  } finally {
+    deleting.value = false
+  }
+}
 const filters = reactive({ symbol: '', side: '', from: '', to: '' })
 const rows = ref([])
 const loading = ref(true)
@@ -119,8 +143,13 @@ onBeforeUnmount(() => pendingRequest?.abort())
       <p v-if="loading" role="status">正在加载导入记录…</p>
       <UButton v-else-if="failed" variant="outline" @click="loadRecords">重新加载</UButton>
       <div v-else class="records-table">
-        <UTable :columns="recordColumns" :data="rows" empty="没有符合条件的记录" aria-label="已导入交易">
-          <template #side-cell="{ row }">{{ row.original.side === 'BUY' ? '买入' : '卖出' }}</template>
+        <UTable :columns="recordColumns" :data="rows" empty="没有符合条件的记录" aria-label="已导入交易"
+          :ui="{ td: 'text-black! dark:text-slate-100!' }">
+          <template #side-cell="{ row }">
+            <UBadge variant="soft" :color="row.original.side === 'BUY' ? 'error' : 'primary'">
+              {{ row.original.side === 'BUY' ? '买入' : '卖出' }}
+            </UBadge>
+          </template>
           <template #source-cell="{ row }">
             <UBadge variant="soft" :color="row.original.importSource === 'MANUAL' ? 'primary' : 'neutral'">
               {{ { MANUAL: '手工录入', PDF: 'PDF 导入' }[row.original.importSource] ?? '—' }}
@@ -129,6 +158,23 @@ onBeforeUnmount(() => pendingRequest?.abort())
           <template #price-cell="{ row }">{{ formatUsd(row.original.price) }}</template>
           <template #settlementAmount-cell="{ row }">{{ formatUsd(row.original.settlementAmount) }}</template>
           <template #importedAt-cell="{ row }">{{ importTime(row.original.importedAt) }}</template>
+          <template #actions-cell="{ row }">
+            <UPopover v-if="row.original.importSource === 'MANUAL'"
+              :open="deleteTarget?.sourceRef === row.original.sourceRef"
+              :content="{ align: 'end' }"
+              @update:open="setDeleteOpen(row.original, $event)">
+              <UButton color="error" variant="ghost" size="sm" icon="i-lucide-trash-2" :disabled="deleting">删除</UButton>
+              <template #content>
+                <div class="space-y-2 p-3">
+                  <p class="text-sm">删除这笔交易？</p>
+                  <div class="flex gap-2">
+                    <UButton color="neutral" variant="outline" size="sm" :disabled="deleting" @click="deleteTarget = null">取消</UButton>
+                    <UButton color="error" size="sm" :loading="deleting" @click="confirmDelete">删除</UButton>
+                  </div>
+                </div>
+              </template>
+            </UPopover>
+          </template>
         </UTable>
         <nav v-if="total" class="pagination" aria-label="导入记录分页">
           <span>共 {{ total }} 笔 · 第 {{ page }} / {{ pageCount }} 页</span>

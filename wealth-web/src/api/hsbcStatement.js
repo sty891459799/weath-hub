@@ -1,5 +1,9 @@
 import http from './http'
 
+export function deleteManualTrade(sourceRef) {
+  return http.delete('/trades/hsbc/manual', { params: { sourceRef } })
+}
+
 export function saveManualTrade(trade) {
   return http.post('/trades/hsbc/manual', trade)
 }

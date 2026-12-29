@@ -191,28 +191,56 @@ function openTrade([symbol, name]) {
 }
 const updateOpen = ref(false)
 const { dark, setTheme } = useBeijingTheme()
-const hidden = ref(false)
-const cash = ref(0)
+const amountVisibilityKey = 'wealthhub.home.amount-hidden'
+const hidden = ref(sessionStorage.getItem(amountVisibilityKey) === 'true')
+
+function toggleAmountVisibility() {
+  hidden.value = !hidden.value
+  sessionStorage.setItem(amountVisibilityKey, String(hidden.value))
+}
+const cash = ref(null)
 const cashOpen = ref(false)
 const cashDraft = ref('')
 const cashError = ref('')
+const cashSaving = ref(false)
+const cashEndpoint = '/asset-accounts/portfolio/cash-balance'
 const cashFormat = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD',
 })
+onMounted(async () => {
+  try {
+    const { amount } = await http.get(cashEndpoint)
+    cash.value = amount
+  } catch {
+    toast.add({ title: '现金余额读取失败，请刷新后重试。', color: 'error' })
+  }
+})
 function openCash() {
-  cashDraft.value = cash.value.toFixed(2)
+  if (cash.value === null) return
+  cashDraft.value = cash.value
   cashError.value = ''
   cashOpen.value = true
 }
-function saveCash() {
+async function saveCash() {
+  if (cashSaving.value) return
   const input = String(cashDraft.value).trim()
   if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(input)) {
     cashError.value = '请输入有效的美元金额，最多两位小数。'
     toast.add({ title: cashError.value, color: 'error' })
     return
   }
-  cash.value = Number(input)
-  cashOpen.value = false
+  cashSaving.value = true
+  cashError.value = ''
+  try {
+    const { amount } = await http.put(cashEndpoint, { amount: input })
+    cash.value = amount
+    cashOpen.value = false
+  } catch {
+    cashError.value = '现金余额保存失败，请重试。'
+    toast.add({ title: cashError.value, color: 'error' })
+  } finally {
+    cashSaving.value = false
+  }
 }
 
 const title = ref('投资组合')
@@ -251,8 +279,8 @@ function selectStock([symbol, name]) {
           <UInput v-model="cashDraft" inputmode="decimal" autofocus :aria-invalid="Boolean(cashError)" class="w-full" />
         </UFormField>
         <div class="cash-actions">
-          <UButton type="button" color="neutral" variant="outline" @click="cashOpen = false">取消</UButton>
-          <UButton type="submit">确认</UButton>
+          <UButton type="button" color="neutral" variant="outline" :disabled="cashSaving" @click="cashOpen = false">取消</UButton>
+          <UButton type="submit" :loading="cashSaving">确认</UButton>
         </div>
       </form>
       </template>
@@ -268,7 +296,7 @@ function selectStock([symbol, name]) {
             <span :class="{ 'balance-value--hidden': hidden }">{{ title === '股息' ? formatCurrency(0, dividendCurrency) : money(marketValue) }}</span>
             <span class="balance-mask" :class="{ 'balance-value--hidden': !hidden }">金额已隐藏</span>
           </span>
-          <button :aria-label="hidden ? '显示金额' : '隐藏金额'" @click="hidden = !hidden"><component :is="hidden ? Hide : View" width="21" /></button>
+          <button :aria-label="hidden ? '显示金额' : '隐藏金额'" @click="toggleAmountVisibility"><component :is="hidden ? Hide : View" width="21" /></button>
         </div>
         <p v-if="title === '股息'">累计股息 · 暂无分红数据</p>
         <p v-else-if="marketValue == null && openHoldings.length">部分持仓缺少估值数据</p>
@@ -295,7 +323,7 @@ function selectStock([symbol, name]) {
         </div>
         <div v-if="title === '投资组合'" class="summary">
           <article>分析<TrendCharts class="card-icon" aria-hidden="true" /></article>
-          <article class="cash-card"><button type="button" @click="openCash">现金<b>{{ hidden ? '••••' : cashFormat.format(cash) }}</b></button></article>
+          <article class="cash-card"><button type="button" :disabled="cash === null" @click="openCash">现金<b>{{ hidden ? '••••' : cash === null ? '—' : cashFormat.format(cash) }}</b></button></article>
           <article class="goal">目标</article>
           <article class="update-card"><button type="button" @click="updateOpen = true">更新<span class="update-icon" aria-hidden="true"><Document /><Search /></span></button></article>
         </div>

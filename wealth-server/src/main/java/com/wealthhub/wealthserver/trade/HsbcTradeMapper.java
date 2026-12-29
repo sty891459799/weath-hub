@@ -3,6 +3,7 @@ package com.wealthhub.wealthserver.trade;
 import com.wealthhub.wealthserver.trade.dto.ImportedTrade;
 import com.wealthhub.wealthserver.trade.dto.StatementPreview.Row;
 import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
 
@@ -11,6 +12,9 @@ import java.util.List;
 
 @Mapper
 public interface HsbcTradeMapper {
+    @Delete("DELETE FROM hsbc_trade WHERE user_id = #{userId} AND source_ref = #{sourceRef} AND import_source = 'MANUAL'")
+    int deleteManual(long userId, String sourceRef);
+
     String ROW_FIELDS = """
             symbol, side, trade_date AS tradeDate, settlement_date AS settlementDate,
             CAST(price AS CHAR) AS price, quantity, CAST(settlement_amount AS CHAR) AS settlementAmount,

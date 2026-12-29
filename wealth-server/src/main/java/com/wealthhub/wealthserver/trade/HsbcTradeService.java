@@ -68,6 +68,12 @@ public class HsbcTradeService {
 
     public record TradesImported() {}
 
+    public void deleteManual(String username, String sourceRef) {
+        if (trades.deleteManual(userId(username), sourceRef) == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
     public List<ImportedTrade> list(String username) {
         return trades.list(userId(username));
     }
