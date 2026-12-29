@@ -49,7 +49,7 @@ class HsbcTradeServiceTest {
     void insertsNewTradeAndPublishesRefresh() {
         var row = row("A", "100");
         assertEquals(new HsbcTradeService.ImportResult(1, 0), service.save("demo", List.of(row)));
-        verify(trades).insert(7L, row);
+        verify(trades).insert(7L, row, "PDF");
         verify(events).publishEvent(new HsbcTradeService.TradesImported());
         verify(manager).commit(transaction);
     }
@@ -57,7 +57,7 @@ class HsbcTradeServiceTest {
     @Test
     void skipsIdenticalTradeWithoutPublishingRefresh() {
         var row = row("A", "100");
-        doThrow(new DuplicateKeyException("duplicate")).when(trades).insert(7L, row);
+        doThrow(new DuplicateKeyException("duplicate")).when(trades).insert(7L, row, "PDF");
         when(trades.findForUpdate(7L, row.sourceRef())).thenReturn(row("A", "100.00"));
 
         assertEquals(new HsbcTradeService.ImportResult(0, 1), service.save("demo", List.of(row)));
@@ -69,14 +69,14 @@ class HsbcTradeServiceTest {
     void conflictAfterInsertTriggersTransactionRollback() {
         var first = row("A", "100");
         var conflict = row("B", "100");
-        doThrow(new DuplicateKeyException("duplicate")).when(trades).insert(7L, conflict);
+        doThrow(new DuplicateKeyException("duplicate")).when(trades).insert(7L, conflict, "PDF");
         when(trades.findForUpdate(7L, conflict.sourceRef())).thenReturn(row("B", "101"));
 
         var error = assertThrows(ResponseStatusException.class, () -> service.save("demo", List.of(conflict, first)));
         assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
         var order = inOrder(trades);
-        order.verify(trades).insert(7L, first);
-        order.verify(trades).insert(7L, conflict);
+        order.verify(trades).insert(7L, first, "PDF");
+        order.verify(trades).insert(7L, conflict, "PDF");
         verify(manager).rollback(transaction);
         verify(manager, never()).commit(any());
         verifyNoInteractions(events);
