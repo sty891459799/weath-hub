@@ -2,8 +2,7 @@
 import StockLogo from './StockLogo.vue'
 import http from '../api/http'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ElInput, ElIcon } from 'element-plus'
-import { Search, OfficeBuilding, TrendCharts, PieChart } from '@element-plus/icons-vue'
+import { Search, Building2 as OfficeBuilding, TrendingUp as TrendCharts, PieChart } from 'lucide-vue-next'
 
 const props = defineProps({ groups: Object, stockOnly: Boolean })
 const emit = defineEmits(['select'])
@@ -15,7 +14,7 @@ const categories = {
 const category = ref('股票')
 const query = ref('')
 const input = ref()
-defineExpose({ focus: () => input.value?.focus() })
+defineExpose({ focus: () => input.value?.inputRef?.focus() })
 const open = ref(false)
 const searchRoot = ref(null)
 function closeOnOutsidePress(event) {
@@ -87,9 +86,10 @@ function selectCategory(name) {
 }
 function select(row) {
   if (!row) return
-  emit('select', row)
   open.value = false
   query.value = ''
+  input.value?.inputRef?.blur()
+  emit('select', row)
 }
 </script>
 
@@ -100,20 +100,24 @@ function select(row) {
     <Transition name="shade">
       <div v-if="open" class="shade" @click="open = false"></div>
     </Transition>
-    <ElInput ref="input" v-model="query" clearable :prefix-icon="Search" placeholder="搜索股票代码、英文名或中文名…"
-      @focus="open = true" @click="open = true" @input="open = true" maxlength="80" @keydown="navigate" />
+    <UInput ref="input" v-model="query" icon="i-lucide-search" class="market-input" placeholder="搜索股票代码、英文名或中文名…"
+      @focus="open = true" @click="open = true" @input="open = true" maxlength="80" @keydown="navigate">
+      <template v-if="query" #trailing>
+        <UButton type="button" icon="i-lucide-x" color="neutral" variant="ghost" size="xs" aria-label="清除搜索" @click="query = ''; input?.inputRef?.focus()" />
+      </template>
+    </UInput>
     <Transition name="results">
       <div v-if="open" class="results" @mousedown.prevent>
         <div class="types">
           <button v-for="([icon,color],name) in (stockOnly ? { 股票: categories.股票 } : categories)" :key="name" :style="{ '--accent': color }"
             :aria-pressed="category === name" @click="selectCategory(name)">
-            <ElIcon><component :is="icon" /></ElIcon>{{ name }}
+            <span class="search-type-icon"><component :is="icon" :size="14" /></span>{{ name }}
           </button>
         </div>
         <div ref="list" class="list" :aria-busy="loading">
           <button v-for="(row, i) in rows" :disabled="loading" :class="{ active: active === i }" :key="row[0]" class="row" @click="select(row)">
             <StockLogo v-if="category === '股票'" :symbol="row[0]" />
-            <ElIcon v-else :style="{ color: categories[category][1] }"><component :is="categories[category][0]" /></ElIcon>
+            <span v-else class="search-type-icon" :style="{ color: categories[category][1] }"><component :is="categories[category][0]" :size="21" /></span>
             <span>{{ row[1] }}<small>{{ row[0] }}{{ category === '股票' && row[2] ? ' · ' + row[2] : '' }}{{ category === '股票' && row[3] && row[3] !== row[1] ? ' · ' + row[3] : '' }}</small></span>
           </button>
           <p v-if="loading && !rows.length">正在搜索…</p>
@@ -128,20 +132,21 @@ function select(row) {
 <style scoped>
 .search { position:absolute; inset-inline:0; margin-inline:auto; width:min(40%,540px); z-index:5; }
 .search.open { width:min(76%,940px); }
-.shade { position:fixed; inset:0; z-index:-1; background:rgb(128 128 128 / 36%); }
-.el-input { --el-input-text-color:var(--ink); --el-input-placeholder-color:var(--muted); }
-:deep(.el-input__wrapper) { background:var(--hover); border-radius:28px; height:46px; padding:0 20px; box-shadow:none; font-size:16px; }
+.shade { position:fixed; inset:0; z-index:-1; background:var(--market-search-overlay); }
+.market-input { width:100%; }
+.market-input :deep(input) { background:var(--hover); border-radius:28px; height:46px; padding-inline:38px; font-size:16px; }
 .results { position:absolute; top:calc(100% + 20px); width:100%; height:max(0px, calc(100dvh - 99px)); display:flex; flex-direction:column; background:var(--bg); border-radius:8px; padding:10px; box-shadow:0 12px 34px #0004; }
 .types { display:flex; gap:9px; padding:10px; }
 button { background:none; color:var(--ink); cursor:pointer; display:flex; align-items:center; border:0; font-family:inherit; }
 .types button { gap:6px; border:1px solid var(--line); border-radius:24px; padding:5px 10px 5px 5px; font-size:14px; font-weight:600; }
-.types .el-icon { background:var(--accent); color:white; border-radius:50%; width:25px; height:25px; }
+.search-type-icon { display:inline-grid; place-items:center; }
+.types .search-type-icon { background:var(--accent); color:white; border-radius:50%; width:25px; height:25px; }
 button[aria-pressed=true] { background:var(--accent); color:white; }
 .list { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--hover) transparent; }
 .row:disabled { opacity: .6; cursor: progress; }
 .row { width:100%; padding:13px 16px; text-align:left; gap:15px; border-radius:18px; font-size:16px; font-weight:600; }
 .row.active,.row:hover,.row:focus-visible { background:var(--hover); }
-.row .el-icon { width:46px; height:46px; border-radius:50%; background:var(--panel); font-size:23px; flex:none; }
+.row .search-type-icon { width:46px; height:46px; border-radius:50%; background:var(--panel); font-size:23px; flex:none; }
 small,p { display:block; font-weight:400; color:var(--muted); margin-top:5px; }
 p { padding:24px; text-align:center; }
 @media (prefers-reduced-motion: no-preference) {

@@ -31,4 +31,6 @@
 
 ## 前端组件约定
 
-新增界面和用户点名迁移的页面使用 shadcn-vue。已有 Element Plus 页面按用户指定范围逐步迁移。
+桌面前端使用 Nuxt UI，保留当前 Vue 与 Vite 架构。新增界面复用 Nuxt UI 及项目主题。
+
+桌面端检索表单的操作按钮（包括筛选、搜索和重置）统一将文字水平居中。使用 Nuxt UI 的 `UButton` 时添加 `justify-center`。

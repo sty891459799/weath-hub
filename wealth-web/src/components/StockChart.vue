@@ -1,14 +1,16 @@
 <script setup>
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
-import { createChart, AreaSeries, HistogramSeries, createSeriesMarkers, CrosshairMode } from 'lightweight-charts'
-import { FullScreen } from '@element-plus/icons-vue'
-import { rangesFor, tradesFor, measure, signed } from './chartData'
+import { createChart, AreaSeries, LineSeries, HistogramSeries, createSeriesMarkers, CrosshairMode } from 'lightweight-charts'
+import { Maximize as FullScreen } from 'lucide-vue-next'
+import { rangesFor, tradesFor, measure, signed, tradeMarkerColors } from './chartData'
+import { tradeMarkerLabels } from './tradeMarkerLabels'
 
 const props = defineProps({
   rows: { type: Array, required: true },
   symbol: { type: String, required: true },
   trades: { type: Array, default: () => [] },
   light: Boolean,
+  line: Boolean,
 })
 const root = ref()
 const canvas = ref()
@@ -16,6 +18,9 @@ const full = ref(false)
 
 const selected = ref(3)
 const hovered = ref()
+const hoveredTrades = computed(() => hovered.value ? props.trades.filter(trade =>
+  trade.symbol === props.symbol && trade.date === hovered.value.row.date) : [])
+const tradeMarkers = computed(() => tradesFor(props.rows, props.trades, props.symbol))
 const ranges = computed(() => rangesFor(props.rows))
 const bars = computed(() => props.rows.every(r => [r.open,r.high,r.low,r.close].every(Number.isFinite)))
 const priceText = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -43,7 +48,7 @@ function setRange(i) {
   chart.timeScale().setVisibleLogicalRange({ from: ranges.value[i].start - 0.5, to: props.rows.length - 0.5 })
 }
 
-function draw() {
+function draw(previousRange) {
   chart = createChart(canvas.value, {
     autoSize: true,
     layout: { background: { color: 'transparent' }, textColor: props.light ? '#465568' : '#bac3d0' },
@@ -54,8 +59,14 @@ function draw() {
     localization: { locale: 'zh-CN', dateFormat: 'yyyy-MM-dd' },
   })
   const priceFormat = { type: 'price', precision: bars.value ? 2 : 4, minMove: bars.value ? .01 : .0001 }
-  series = chart.addSeries(AreaSeries, { priceFormat, lineColor: up, lineWidth: 2, topColor: '#00b39142', bottomColor: '#00b39102', pointMarkersVisible: props.rows.length === 1 })
-  series.setData(props.rows.map(r => ({ time: r.date, value: r.value })))
+  if (props.line) {
+    series = chart.addSeries(LineSeries, { priceFormat, color: '#267be5', lineWidth: 2,
+      pointMarkersVisible: props.rows.length === 1 })
+    series.setData(props.rows.map(r => ({ time: r.date, value: r.close ?? r.value })))
+  } else {
+    series = chart.addSeries(AreaSeries, { priceFormat, lineColor: up, lineWidth: 2, topColor: '#00b39142', bottomColor: '#00b39102', pointMarkersVisible: props.rows.length === 1 })
+    series.setData(props.rows.map(r => ({ time: r.date, value: r.value })))
+  }
   if (bars.value) {
     const volume = chart.addSeries(HistogramSeries, {
       priceScaleId: 'volume', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false,
@@ -65,7 +76,8 @@ function draw() {
       time: r.date, value: r.volume, color: (r.close >= r.open ? up : down) + '66',
     })))
   }
-  markers = createSeriesMarkers(series, tradesFor(props.rows, props.trades, props.symbol))
+  markers = createSeriesMarkers(series, tradeMarkers.value)
+  series.attachPrimitive(tradeMarkerLabels(chart, series, () => tradeMarkers.value))
   chart.subscribeCrosshairMove(({ logical, point }) => {
     const row = props.rows[logical]
     if (!row || !point) {
@@ -78,14 +90,29 @@ function draw() {
     const rate = previousClose > 0 ? (close / previousClose - 1) * 100 : null
     hovered.value = { row, point, rate }
   })
-  chart.timeScale().subscribeVisibleLogicalRangeChange(range => { visibleRange.value = range })
   width.value = chart.timeScale().width()
   chart.timeScale().subscribeSizeChange(w => { width.value = w })
-  setRange(selected.value)
+  if (previousRange) chart.timeScale().setVisibleLogicalRange(previousRange)
+  else setRange(selected.value)
+  visibleRange.value = chart.timeScale().getVisibleLogicalRange()
+  chart.timeScale().subscribeVisibleLogicalRangeChange(range => { visibleRange.value = range })
 }
 
 const shiftHeld = ref(false)
 const visibleRange = ref(null)
+const rowIndexByDate = computed(() => new Map(props.rows.map((row, index) => [row.date, index])))
+const offscreenTrades = computed(() => {
+  const counts = { earlier: 0, later: 0 }
+  if (!visibleRange.value) return counts
+
+  const { from, to } = visibleRange.value
+  for (const marker of tradeMarkers.value) {
+    const index = rowIndexByDate.value.get(marker.time)
+    if (index < from) counts.earlier++
+    if (index > to) counts.later++
+  }
+  return counts
+})
 const anchor = ref(null)
 const end = ref(null)
 const width = ref(0)
@@ -141,13 +168,18 @@ onMounted(() => {
   document.addEventListener('keyup', keyup)
   window.addEventListener('blur', releaseShift)
 })
-watch([() => props.light, () => props.rows], () => {
+watch([() => props.light, () => props.rows, () => props.line], ([, rows], [, previousRows]) => {
+  const previousRange = chart.timeScale().getVisibleLogicalRange()
+  const offset = rows.findIndex(row => row.date === previousRows[0]?.date)
   hovered.value = undefined
+  clearSelection()
   markers = undefined
   chart.remove()
-  draw()
+  draw(previousRange && offset >= 0
+    ? { from: previousRange.from + offset, to: previousRange.to + offset }
+    : undefined)
 })
-watch(() => props.trades, () => markers?.setMarkers(tradesFor(props.rows, props.trades, props.symbol)), { deep: true })
+watch(tradeMarkers, items => markers?.setMarkers(items))
 onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', syncFull)
   document.removeEventListener('keydown', keydown)
@@ -161,6 +193,11 @@ onBeforeUnmount(() => {
   <div ref="root" class="market-chart" :class="{ full }">
     <div class="tools">
       <strong v-if="full">{{ symbol }}</strong>
+      <div v-if="trades.length" class="trade-legend" aria-label="交易标记">
+        <span v-for="(color, side) in tradeMarkerColors" :key="side" :style="{ '--trade-color': color }">
+          {{ side === 'BUY' ? '买入' : '卖出' }}
+        </span>
+      </div>
       <template v-if="full">
         <small>Shift + 拖动测量</small>
         <button v-if="selection" @click="clearSelection">清除</button>
@@ -178,6 +215,14 @@ onBeforeUnmount(() => {
     </div>
     <div class="plot" @pointerleave="hovered = undefined">
       <div ref="canvas" class="canvas"></div>
+      <div v-if="offscreenTrades.earlier || offscreenTrades.later" class="offscreen-trades" :style="{ width: width + 'px' }">
+        <UBadge v-if="offscreenTrades.earlier" class="offscreen-trade-badge" color="primary" variant="subtle" size="sm" icon="i-lucide-arrow-left">
+          更早 {{ offscreenTrades.earlier }} 笔交易
+        </UBadge>
+        <UBadge v-if="offscreenTrades.later" class="offscreen-trade-badge ml-auto" color="primary" variant="subtle" size="sm" trailing-icon="i-lucide-arrow-right">
+          更晚 {{ offscreenTrades.later }} 笔交易
+        </UBadge>
+      </div>
       <div v-if="hovered && !shiftHeld" class="chart-tooltip" :style="tooltipStyle">
         <strong>{{ hovered.row.date }}</strong>
         <dl>
@@ -194,6 +239,12 @@ onBeforeUnmount(() => {
             <dt>数值</dt><dd>{{ hovered.row.value }}</dd>
           </template>
         </dl>
+        <ul v-if="hoveredTrades.length" class="chart-trades">
+          <li v-for="trade in hoveredTrades" :key="trade.sourceRef">
+            <span class="trade-badge" :style="{ backgroundColor: tradeMarkerColors[trade.side] }">{{ trade.side === 'BUY' ? '买入' : '卖出' }}</span>
+            {{ trade.quantity }} 股 @ {{ trade.price }}
+          </li>
+        </ul>
       </div>
       <div v-if="full" class="overlay" :class="{ active: shiftHeld }" :style="{ width: width + 'px' }"
         @pointerdown="begin" @pointermove="move" @pointerup="move">
@@ -214,6 +265,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.chart-trades { margin: 8px 0 0; padding: 0; list-style: none; max-height: 84px; overflow: hidden; }
+.trade-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; }
+.trade-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.trade-legend span::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--trade-color); }
+.trade-badge { display: inline-block; padding: 0 4px; margin-right: 3px; border-radius: 4px; color: #fff; }
 .market-chart { background: var(--bg); color: var(--ink); margin: 24px 0; min-width: 0; }
 .full { position: fixed; inset: 0; z-index: 4000; margin: 0; display: flex; flex-direction: column; padding: 2vw; overflow: auto; }
 .tools, .expand { display: flex; align-items: center; gap: 6px; }
@@ -235,6 +291,8 @@ nav button { padding: 11px 0; font-size: clamp(11px, 2vw, 16px); }
 span { display: block; margin-top: 5px; font-weight: 600; }
 a { font-size: 11px; text-decoration: none; }
 .canvas, .overlay { position: absolute; inset: 0; }
+.offscreen-trades { position: absolute; top: 8px; left: 0; z-index: 3; display: flex; gap: 8px; padding-inline: 8px; pointer-events: none; }
+.offscreen-trade-badge { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; white-space: nowrap; font-weight: 600; background: color-mix(in srgb, var(--ui-primary) 18%, var(--ui-bg)); }
 .overlay { pointer-events: none; z-index: 5; cursor: crosshair; touch-action: none; overflow: hidden; }
 .overlay.active { pointer-events: auto; }
 .band { position: absolute; inset-block: 0 26px; border-inline: 1px dashed; color: var(--trend); background: color-mix(in srgb, currentColor 16%, transparent); pointer-events: none; }

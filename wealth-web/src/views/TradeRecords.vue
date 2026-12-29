@@ -1,15 +1,27 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { toast } from 'vue-sonner'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import TradeDatePicker from '@/components/ui/TradeDatePicker.vue'
+import { useToast } from '@nuxt/ui/composables'
+import TradeDatePicker from '@/components/TradeDatePicker.vue'
 import SiteHeader from '../components/SiteHeader.vue'
 import { pageStatements } from '../api/hsbcStatement'
 import { useBeijingTheme } from '../useBeijingTheme'
 
 const { dark, setTheme } = useBeijingTheme()
+const toast = useToast()
+const sideItems = [
+  { label: '全部', value: 'ALL' },
+  { label: '买入', value: 'BUY' },
+  { label: '卖出', value: 'SELL' },
+]
+const recordColumns = [
+  { accessorKey: 'symbol', header: '股票代码' },
+  { accessorKey: 'side', header: '交易方向' },
+  { accessorKey: 'tradeDate', header: '成交日期' },
+  { accessorKey: 'quantity', header: '股数' },
+  { accessorKey: 'price', header: '单价（USD）' },
+  { accessorKey: 'settlementAmount', header: '交收金额（USD）' },
+  { accessorKey: 'importedAt', header: '导入时间（北京时间）' },
+]
 const filters = reactive({ symbol: '', side: '', from: '', to: '' })
 const rows = ref([])
 const loading = ref(true)
@@ -75,7 +87,7 @@ async function loadRecords() {
   } catch (error) {
     if (request.signal.aborted) return
     failed.value = true
-    toast.error(error.message)
+    toast.add({ title: error.message, color: 'error' })
   } finally {
     if (pendingRequest === request) loading.value = false
   }
@@ -91,42 +103,30 @@ onBeforeUnmount(() => pendingRequest?.abort())
     <main>
       <h1>导入记录</h1>
       <form class="filters" aria-label="交易筛选" @submit.prevent="applyFilters">
-        <div><Label for="record-symbol">股票代码</Label><Input id="record-symbol" v-model="filters.symbol" placeholder="例如 AAPL" /></div>
+        <div><label for="record-symbol">股票代码</label><UInput id="record-symbol" v-model="filters.symbol" placeholder="例如 AAPL" /></div>
         <div>
-          <Label for="record-side">交易方向</Label>
-          <select id="record-side" v-model="filters.side">
-            <option value="">全部</option>
-            <option value="BUY">买入</option>
-            <option value="SELL">卖出</option>
-          </select>
+          <label for="record-side">交易方向</label>
+          <USelect id="record-side" :items="sideItems" :model-value="filters.side || 'ALL'"
+            @update:model-value="filters.side = $event === 'ALL' ? '' : $event" />
         </div>
-        <div><Label for="record-from">成交日期起</Label><TradeDatePicker id="record-from" v-model="filters.from" :dark="dark" /></div>
-        <div><Label for="record-to">成交日期止</Label><TradeDatePicker id="record-to" v-model="filters.to" :dark="dark" /></div>
-        <Button type="submit" class="filter-button" :disabled="Boolean(invalidRange)">筛选</Button>
-        <Button type="button" class="reset-button" variant="outline" @click="reset">重置</Button>
+        <div><label for="record-from">成交日期起</label><TradeDatePicker id="record-from" v-model="filters.from" /></div>
+        <div><label for="record-to">成交日期止</label><TradeDatePicker id="record-to" v-model="filters.to" /></div>
+        <UButton type="submit" class="filter-button justify-center" :disabled="Boolean(invalidRange)">筛选</UButton>
+        <UButton type="button" class="reset-button justify-center" variant="outline" @click="reset">重置</UButton>
       </form>
       <p v-if="invalidRange" role="status">开始日期不能晚于结束日期。</p>
       <p v-if="loading" role="status">正在加载导入记录…</p>
-      <Button v-else-if="failed" variant="outline" @click="loadRecords">重新加载</Button>
+      <UButton v-else-if="failed" variant="outline" @click="loadRecords">重新加载</UButton>
       <div v-else class="records-table">
-        <table aria-label="已导入交易">
-          <thead><tr>
-            <th>股票代码</th><th>交易方向</th><th>成交日期</th><th>股数</th>
-            <th>单价（USD）</th><th>交收金额（USD）</th><th>导入时间（北京时间）</th>
-          </tr></thead>
-          <tbody>
-            <tr v-for="row in rows" :key="row.sourceRef">
-              <td>{{ row.symbol }}</td><td>{{ row.side === 'BUY' ? '买入' : '卖出' }}</td>
-              <td>{{ row.tradeDate }}</td><td>{{ row.quantity }}</td><td>{{ formatUsd(row.price) }}</td>
-              <td>{{ formatUsd(row.settlementAmount) }}</td><td>{{ importTime(row.importedAt) }}</td>
-            </tr>
-            <tr v-if="!rows.length"><td colspan="7">没有符合条件的记录</td></tr>
-          </tbody>
-        </table>
+        <UTable :columns="recordColumns" :data="rows" empty="没有符合条件的记录" aria-label="已导入交易">
+          <template #side-cell="{ row }">{{ row.original.side === 'BUY' ? '买入' : '卖出' }}</template>
+          <template #price-cell="{ row }">{{ formatUsd(row.original.price) }}</template>
+          <template #settlementAmount-cell="{ row }">{{ formatUsd(row.original.settlementAmount) }}</template>
+          <template #importedAt-cell="{ row }">{{ importTime(row.original.importedAt) }}</template>
+        </UTable>
         <nav v-if="total" class="pagination" aria-label="导入记录分页">
           <span>共 {{ total }} 笔 · 第 {{ page }} / {{ pageCount }} 页</span>
-          <Button variant="outline" :disabled="page <= 1" @click="goToPage(page - 1)">上一页</Button>
-          <Button variant="outline" :disabled="page >= pageCount" @click="goToPage(page + 1)">下一页</Button>
+          <UPagination :page="page" :total="total" :items-per-page="size" @update:page="goToPage" />
         </nav>
       </div>
     </main>
@@ -137,7 +137,7 @@ onBeforeUnmount(() => pendingRequest?.abort())
 .records-page { --bg: #f5f8fb; --panel: #fff; --ink: #182438; --line: #d7e1ec; min-height: 100vh; background: var(--bg); color: var(--ink); }
 .records-page.dark { --bg: #0b111a; --panel: #151f30; --ink: #edf4ff; --line: #334359; }
 main { width: min(1180px, 94%); margin-inline: auto; padding-block: 32px; }
-h1 { margin: 0 0 24px; }
+h1 { margin: 0 0 24px; font-size: clamp(24px, 3vw, 34px); font-weight: 700; letter-spacing: -.025em; }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 16px; align-items: end; margin-bottom: 24px; }
 .filters > div { display: grid; gap: 8px; min-width: 0; }
 .filter-button { background: #2563eb; border-color: #2563eb; color: #fff; }
@@ -146,10 +146,6 @@ h1 { margin: 0 0 24px; }
 .reset-button:hover:not(:disabled) { background: #eff6ff; color: #1d4ed8; }
 .dark .reset-button { border-color: #60a5fa; color: #93c5fd; }
 .dark .reset-button:hover:not(:disabled) { background: #1e3a5f; color: #bfdbfe; }
-select { min-height: 36px; border: 1px solid var(--line); border-radius: 6px; padding-inline: 10px; background: var(--panel); color: var(--ink); }
 .records-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
-th, td { padding: 12px 16px; border-bottom: 1px solid var(--line); }
-tbody tr:last-child td { border-bottom: 0; }
 .pagination { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 12px 16px; flex-wrap: wrap; }
 </style>

@@ -1,7 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { ElIcon } from 'element-plus'
-import { OfficeBuilding } from '@element-plus/icons-vue'
+import { Building2 } from 'lucide-vue-next'
 
 const props = defineProps({ symbol: { type: String, required: true } })
 const token = import.meta.env.VITE_LOGO_DEV_TOKEN?.trim()
@@ -17,7 +16,7 @@ const url = computed(() => {
   <span class="ticker-logo" aria-hidden="true">
     <img v-if="url && failed !== url" :key="url" :src="url" alt="" loading="lazy"
       @error="failed = $event.target.src" />
-    <ElIcon v-else><OfficeBuilding /></ElIcon>
+    <Building2 v-else :size="21" />
   </span>
 </template>
 

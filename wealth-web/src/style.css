@@ -2,7 +2,8 @@
 button:not(:disabled):not([aria-disabled="true"]) { cursor: pointer; }
 body {
   margin: 0;
-  color: #101113;
+  background: var(--ui-bg);
+  color: var(--ui-text);
   font-family: Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 .auth-page {
@@ -39,3 +40,10 @@ body {
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
 .auth-page main { position: relative; }
 
+
+th[data-slot="th"],
+th[data-slot="th"] button {
+  color: var(--ui-text-highlighted);
+  font-size: 0.875rem;
+  font-weight: 700;
+}

@@ -1,37 +1,49 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useToast } from '@nuxt/ui/composables'
 import { useRoute, useRouter } from 'vue-router'
-import { ElLoading } from 'element-plus'
-import 'element-plus/es/components/loading/style/css'
 import StockLogo from '../components/StockLogo.vue'
 import SiteHeader from '../components/SiteHeader.vue'
 import { measure, signed } from '../components/chartData'
 import Watchlist from '../components/Watchlist.vue'
 import StockChart from '../components/StockChart.vue'
 import { useHistory } from '../api/useHistory'
+import { listStockTrades } from '../api/hsbcStatement'
 import { useBeijingTheme } from '../useBeijingTheme'
 
+const toast = useToast()
 const route = useRoute()
 const router = useRouter()
 function selectWatchlistStock([symbol, name]) {
   return router.push({ name: 'market-detail', params: { type: 'stock', symbol }, query: { name } })
 }
 const { dark, setTheme } = useBeijingTheme()
-const symbol = computed(() => route.params.symbol)
+const symbol = computed(() => String(route.params.symbol ?? ''))
+const isStock = computed(() => route.params.type === 'stock')
+const trades = ref([])
+watch([symbol, isStock], async ([code, stock], _, onCleanup) => {
+  trades.value = []
+  if (!stock || !code) return
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  try {
+    const rows = await listStockTrades(code, request.signal)
+    if (!request.signal.aborted) trades.value = rows.map(row => ({ ...row, date: row.tradeDate }))
+  } catch (error) {
+    if (!request.signal.aborted) toast.add({ title: '个人交易标记加载失败。' + error.message, color: 'error' })
+  }
+}, { immediate: true })
 const category = computed(() => ({ stock: '股票', index: '指数', fund: '基金' })[route.params.type])
 const name = computed(() => typeof route.query.name === 'string' && route.query.name.trim()
   ? route.query.name : symbol.value)
 const last = computed(() => history.value.at(-1))
-const vLoading = ElLoading.directive
 const { history, status, loading } = useHistory(symbol, () => route.params.type === 'index')
 const fund = computed(() => symbol.value.endsWith('.FUND'))
 const daily = computed(() => history.value.length > 1 ? measure(history.value.at(-2), last.value) : null)
 </script>
 
 <template>
-  <div v-loading.fullscreen.lock="loading" class="detail" :class="{ light: !dark }"
-    :aria-busy="loading" element-loading-text="正在加载行情…"
-    element-loading-background="rgba(3, 5, 7, 0.78)" element-loading-custom-class="market-loading">
+  <div class="detail" :class="{ light: !dark }" :aria-busy="loading">
     <SiteHeader :dark="dark" @theme-change="setTheme" @brand-click="router.push({ name: 'home' })" />
     <main>
       <section class="chart-column">
@@ -57,15 +69,22 @@ const daily = computed(() => history.value.length > 1 ? measure(history.value.at
             <div v-if="!loading" class="muted" role="status">{{ status }}</div>
           </div>
         </header>
-        <StockChart v-if="history.length" :symbol="symbol" :rows="history" :light="!dark" />
+        <StockChart v-if="history.length" :key="symbol" :symbol="symbol" :rows="history" :trades="trades" :line="isStock" :light="!dark" />
       </section>
       <Watchlist class="detail-watchlist" :symbol="symbol" @select="selectWatchlistStock" />
     </main>
+    <div v-if="loading" class="market-loading" role="status">
+      <span class="loading-spinner" aria-hidden="true"></span>
+      正在加载行情…
+    </div>
   </div>
 </template>
 
 <style scoped>
-:global(.market-loading.el-loading-mask) { --el-color-primary: #42dfb8; backdrop-filter: blur(3px); }
+.market-loading { position: fixed; inset: 0; z-index: 80; display: grid; place-content: center; justify-items: center; gap: 12px; background: rgba(3, 5, 7, .78); color: #e9f5ff; backdrop-filter: blur(3px); }
+.loading-spinner { width: 32px; height: 32px; border: 3px solid #42dfb84d; border-top-color: #42dfb8; border-radius: 50%; animation: market-spin .8s linear infinite; }
+@keyframes market-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .loading-spinner { animation: none; } }
 .detail { --bg: #030507; --ink: #f6f8fb; --muted: #98a6bb; --panel: #182231; --hover: #243349; --line: #243041; --trend: #20d5a5; background: var(--bg); color: var(--ink); min-height: 100vh; }
 .light { --bg: #fff; --ink: #101824; --muted: #566579; --panel: #e2eaf2; --hover: #d7e2f0; --line: #dbe3eb; --trend: #008264; }
 main { margin-inline: calc(3% + clamp(10px, 1.92vw, 20px)) clamp(16px, 2.4vw, 56px); padding: 40px 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 21vw, 390px); gap: clamp(20px, 3vw, 64px); }

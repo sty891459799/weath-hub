@@ -1,29 +1,31 @@
 <script setup>
-import { toast } from 'vue-sonner'
+import { useToast } from '@nuxt/ui/composables'
 import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElStep, ElSteps, ElTable, ElTableColumn } from 'element-plus'
-import 'element-plus/es/components/step/style/css'
-import 'element-plus/es/components/steps/style/css'
-import 'element-plus/es/components/table/style/css'
-import 'element-plus/es/components/table-column/style/css'
 
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
-import { Label } from '@/components/ui/label'
-import TradeDatePicker from '@/components/ui/TradeDatePicker.vue'
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-import '@/shadcn.css'
+import TradeDatePicker from '@/components/TradeDatePicker.vue'
 import StockLogo from '../components/StockLogo.vue'
-import { UploadFilled } from '@element-plus/icons-vue'
 import { confirmStatements, readStatement } from '../api/hsbcStatement'
 import { useBeijingTheme } from '../useBeijingTheme'
 
+const toast = useToast()
 const route = useRoute()
 const { dark } = useBeijingTheme()
 const manual = computed(() => route.name === 'manual-trade')
 const tradeTab = ref('entry')
+const tradeTabs = computed(() => [
+  { label: '录入', value: 'entry', slot: 'entry' },
+  { label: '交易记录（' + records.value.length + '）', value: 'records', slot: 'records' },
+])
+const importSteps = [{ title: '上传', value: 'upload' }, { title: '预览', value: 'preview' }]
+const previewColumns = [
+  { accessorKey: 'symbol', header: '代码' },
+  { accessorKey: 'side', header: '方向' },
+  { accessorKey: 'tradeDate', header: '成交日期' },
+  { accessorKey: 'quantity', header: '股数' },
+  { accessorKey: 'price', header: '单价（USD）' },
+  { accessorKey: 'settlementAmount', header: '交收金额' },
+]
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 function displayDate(date) {
   const [year, month, day] = date.split('-')
@@ -46,7 +48,7 @@ const busy = ref(false)
 async function processFiles(files) {
   if (busy.value || !files.length) return
   if (files.length > maxFiles) {
-    toast.error(`一次最多选择 ${maxFiles} 份 PDF。`)
+    toast.add({ title: `一次最多选择 ${maxFiles} 份 PDF。`, color: 'error' })
     return
   }
   batches.value = []
@@ -70,25 +72,20 @@ async function processFiles(files) {
   }
 }
 
-function selectFiles(event) {
-  const files = Array.from(event.target.files)
-  event.target.value = ''
-  return processFiles(files)
-}
 
 async function saveStatements() {
   if (busy.value || !rows.value.length) return
   if (rows.value.length > 5000) {
-    toast.error('一次最多保存 5000 笔交易，请分批上传。')
+    toast.add({ title: '一次最多保存 5000 笔交易，请分批上传。', color: 'error' })
     return
   }
   busy.value = true
   try {
     const result = await confirmStatements(rows.value)
-    toast.success('已保存 ' + result.inserted + ' 笔，跳过重复 ' + result.duplicates + ' 笔。')
+    toast.add({ title: '已保存 ' + result.inserted + ' 笔，跳过重复 ' + result.duplicates + ' 笔。', color: 'success' })
     batches.value = []
   } catch (failure) {
-    toast.error(failure.response?.status === 409 ? '同一流水号的交易内容不一致，请核对结单。' : failure.message)
+    toast.add({ title: failure.response?.status === 409 ? '同一流水号的交易内容不一致，请核对结单。' : failure.message, color: 'error' })
   } finally {
     busy.value = false
   }
@@ -97,7 +94,7 @@ function addManualPreview() {
   const symbol = String(route.params.symbol ?? '')
   if (manual.value && (!/^[A-Z][A-Z0-9.]{0,15}$/.test(symbol) || !form.tradeDate ||
       !Number.isInteger(Number(form.quantity)) || Number(form.quantity) <= 0 || !(Number(form.price) > 0))) {
-    toast.error('请填写有效代码、日期、整数股数量和成交价格。')
+    toast.add({ title: '请填写有效代码、日期、整数股数量和成交价格。', color: 'error' })
     return
   }
   if (manual.value) {
@@ -113,18 +110,12 @@ function reset() { batches.value = [] }
   <div class="trade-import" :class="{ dark, 'manual-page': manual }">
     <header>
       <strong>{{ manual ? '手动录入' : '导入交易' }}</strong>
-      <ElSteps v-if="!manual" :active="rows.length ? 1 : 0" finish-status="success" simple>
-        <ElStep title="上传" /><ElStep title="预览" />
-      </ElSteps>
+      <UStepper v-if="!manual" :items="importSteps" :model-value="rows.length ? 'preview' : 'upload'" disabled class="w-[min(410px,65%)]" />
       <RouterLink :to="{ name: 'home' }" aria-label="返回首页">×</RouterLink>
     </header>
     <main>
-      <Tabs v-if="manual" v-model="tradeTab" class="trade-tabs">
-        <TabsList class="trade-tab-list" aria-label="手动交易">
-          <TabsTrigger value="entry">录入</TabsTrigger>
-          <TabsTrigger value="records">交易记录（{{ records.length }}）</TabsTrigger>
-        </TabsList>
-        <TabsContent value="entry">
+      <UTabs v-if="manual" v-model="tradeTab" :items="tradeTabs" class="trade-tabs" aria-label="手动交易">
+        <template #entry>
           <form class="manual" novalidate @submit.prevent="addManualPreview">
         <div class="trade-heading">
           <StockLogo :symbol="route.params.symbol" />
@@ -134,36 +125,36 @@ function reset() { batches.value = [] }
           </div>
         </div>
         <div class="trade-side" role="group" aria-label="交易类型">
-          <Button type="button" class="buy-side" :aria-pressed="form.side === 'BUY'" @click="form.side = 'BUY'">＋ 买入</Button>
-          <Button type="button" class="sell-side" :aria-pressed="form.side === 'SELL'" @click="form.side = 'SELL'">− 卖出</Button>
+          <UButton type="button" class="buy-side" :aria-pressed="form.side === 'BUY'" @click="form.side = 'BUY'">＋ 买入</UButton>
+          <UButton type="button" class="sell-side" :aria-pressed="form.side === 'SELL'" @click="form.side = 'SELL'">− 卖出</UButton>
         </div>
         <div class="trade-quantity">
-          <Label for="trade-quantity">成交股数</Label>
-          <Input id="trade-quantity" v-model="form.quantity" type="number" min="1" step="1" />
+          <label for="trade-quantity">成交股数</label>
+          <UInput id="trade-quantity" v-model="form.quantity" type="number" min="1" step="1" />
         </div>
         <div class="trade-field">
-          <Label for="trade-price">成交单价</Label>
+          <label for="trade-price">成交单价</label>
           <div class="trade-price">
-            <Input id="trade-price" v-model="form.price" inputmode="decimal" />
+            <UInput id="trade-price" v-model="form.price" inputmode="decimal" />
             <span>USD</span>
           </div>
         </div>
         <div class="trade-field">
-          <Label for="trade-date">成交日期</Label>
-          <TradeDatePicker id="trade-date" v-model="form.tradeDate" :dark="dark" />
+          <label for="trade-date">成交日期</label>
+          <TradeDatePicker id="trade-date" v-model="form.tradeDate" />
         </div>
         <div class="trade-field">
-          <Label for="trade-note">备注（选填）</Label>
-          <Textarea id="trade-note" v-model="form.note" :rows="3" maxlength="300" />
+          <label for="trade-note">备注（选填）</label>
+          <UTextarea id="trade-note" v-model="form.note" :rows="3" maxlength="300" />
         </div>
         <div class="manual-actions">
-          <Button type="submit">添加到记录预览</Button>
-          <Button as-child variant="secondary"><RouterLink :to="{ name: 'home' }">取消</RouterLink></Button>
+          <UButton type="submit">添加到记录预览</UButton>
+          <UButton :to="{ name: 'home' }" color="neutral" variant="soft">取消</UButton>
         </div>
         <p v-if="manualNotice" role="status">{{ manualNotice }}</p>
           </form>
-        </TabsContent>
-      <TabsContent value="records" class="manual-history">
+        </template>
+      <template #records><div class="manual-history">
         <h2>手动交易记录预览</h2>
         <p v-if="!records.length">这只股票还没有手动交易记录。</p>
         <ul v-else>
@@ -173,13 +164,13 @@ function reset() { batches.value = [] }
             <div class="record-values"><strong :class="{ sell: record.side === 'SELL' }">{{ dollars.format(Number(record.price) * record.quantity * (record.side === 'SELL' ? -1 : 1)) }}</strong><small>{{ record.quantity }} 股 @ {{ dollars.format(Number(record.price)) }}</small></div>
           </li>
         </ul>
-      </TabsContent>
-      </Tabs>
+      </div></template>
+      </UTabs>
       <div v-else>
         <section v-if="batches.length">
           <div class="preview-heading">
             <h1>核对交易</h1>
-            <Button variant="outline" :disabled="busy" @click="reset">重新选择</Button>
+            <UButton variant="outline" :disabled="busy" @click="reset">重新选择</UButton>
           </div>
           <details v-for="(batch, index) in batches" :key="index" open>
             <summary>
@@ -192,28 +183,29 @@ function reset() { batches.value = [] }
               非交易项（仅统计） · 股息 {{ batch.dividends }} 笔 · 费用 {{ batch.fees }} 笔 · 其他 {{ batch.otherNonTrades }} 笔
             </p>
             <p v-if="batch.status && !previewLabels[batch.status]">{{ batch.status }}</p>
-            <ElTable v-if="batch.rows.length" :data="batch.rows" max-height="360">
-              <ElTableColumn prop="symbol" label="代码" />
-              <ElTableColumn label="方向"><template #default="{ row }">{{ row.side === 'BUY' ? '买入' : '卖出' }}</template></ElTableColumn>
-              <ElTableColumn prop="tradeDate" label="成交日期" min-width="115" />
-              <ElTableColumn prop="quantity" label="股数" />
-              <ElTableColumn prop="price" label="单价（USD）" />
-              <ElTableColumn prop="settlementAmount" label="交收金额" />
-            </ElTable>
+            <UTable v-if="batch.rows.length" :data="batch.rows" :columns="previewColumns" class="max-h-[360px]" sticky>
+              <template #side-cell="{ row }">{{ row.original.side === 'BUY' ? '买入' : '卖出' }}</template>
+            </UTable>
           </details>
           <div class="actions">
-            <Button class="confirm-save" :disabled="busy || !rows.length" @click="saveStatements">确认保存 {{ rows.length }} 笔</Button>
+            <UButton class="confirm-save" :disabled="busy || !rows.length" @click="saveStatements">确认保存 {{ rows.length }} 笔</UButton>
           </div>
         </section>
         <section v-else class="upload">
           <h1>添加汇丰结单</h1>
           <p>一次最多选择 {{ maxFiles }} 份带文字层的 PDF，每份不超过 15 MB。</p>
-          <div class="batch-drop" @dragover.prevent @drop.prevent="processFiles(Array.from($event.dataTransfer.files))">
-            <UploadFilled width="44" aria-hidden="true" />
-            <strong>{{ busy ? '正在处理…' : '将汇丰 PDF 拖放到这里' }}</strong>
-            <span v-if="!busy">或点击此区域选择文件</span>
-            <input class="file-picker" type="file" aria-label="选择汇丰 PDF 文件" accept=".pdf" multiple :disabled="busy" @change="selectFiles" />
-          </div>
+          <UFileUpload multiple reset :preview="false" :disabled="busy" accept=".pdf"
+            :label="busy ? '正在处理…' : '将汇丰 PDF 拖放到这里'"
+            description="或点击此区域选择文件"
+            class="mx-auto mt-8 max-w-3xl"
+            :ui="{ base: 'min-h-64 border-2 border-dashed border-slate-300 dark:border-slate-600 hover:border-primary focus-visible:border-primary' }"
+            @update:model-value="files => processFiles(files ?? [])">
+            <template #leading>
+              <span class="grid size-16 place-items-center rounded-full bg-primary/10 text-primary" aria-hidden="true">
+                <UIcon name="i-lucide-upload-cloud" class="size-10" />
+              </span>
+            </template>
+          </UFileUpload>
         </section>
       </div>
     </main>
@@ -221,31 +213,12 @@ function reset() { batches.value = [] }
 </template>
 
 <style scoped>
-.batch-drop {
-  position: relative;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 12px;
-  width: min(100%, 760px);
-  min-height: clamp(220px, 28vh, 300px);
-  margin: 32px auto 0;
-  padding: 24px;
-  border: 2px dashed var(--line);
-  background: var(--panel);
-  border-radius: 16px;
-}
-.batch-drop span { opacity: .72; }
-.batch-drop:hover, .batch-drop:focus-within { border-color: #5289e8; }
-.file-picker { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.file-picker:disabled { cursor: wait; }
 details { margin: 16px 0; }
 summary { cursor: pointer; padding: 12px; font-size: 18px; font-weight: 700; }
 .trade-import { --bg: #f5f8fb; --ink: #182438; --panel: white; --line: #d7e1ec; min-height: 100vh; background: var(--bg); color: var(--ink); }
-.trade-import.dark { --bg: #0b111a; --ink: #edf4ff; --panel: #151f30; --line: #334359; --el-text-color-primary: var(--ink); --el-text-color-regular: #c0cee2; --el-fill-color-blank: var(--panel); --el-fill-color-light: #1b2940; --el-bg-color: var(--panel); --el-border-color: var(--line); --el-border-color-lighter: var(--line); }
+.trade-import.dark { --bg: #0b111a; --ink: #edf4ff; --panel: #151f30; --line: #334359; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px clamp(16px, 7vw, 96px); border-bottom: 1px solid var(--line); }
 header a { font-size: 26px; color: inherit; text-decoration: none; }
-header :deep(.el-steps) { width: min(410px, 65%); background: var(--panel); padding-inline: 10px; }
 main { width: min(900px, 92%); margin: 40px auto; }
 .upload { text-align: center; }
 .upload svg { color: #5289e8; }
@@ -288,17 +261,15 @@ main { width: min(900px, 92%); margin: 40px auto; }
 .trade-side button[aria-pressed=false] { background: #e1e7ee; color: #526174; }
 .dark .trade-side button[aria-pressed=false] { background: #263244; color: #bec9d8; }
 .trade-quantity { display: grid; justify-items: center; gap: 10px; margin: 28px 0; }
-.trade-quantity input { width: 160px; height: 76px; text-align: center; font-size: 48px; border: 0; border-bottom: 2px solid var(--line); border-radius: 0; box-shadow: none; }
+.trade-quantity :deep(input) { width: 160px; height: 64px; text-align: center; font-size: 36px; }
 .trade-price { position: relative; }
-.trade-price input { padding-right: 62px; }
+.trade-price :deep(input) { padding-right: 62px; }
 .trade-price span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--trade-primary); font-weight: 700; }
-.trade-field input { height: 44px; }
+.trade-field > :deep([data-slot="root"]), .trade-price > :deep([data-slot="root"]) { width: 100%; }
+.trade-field :deep(input) { height: 44px; }
 .manual-actions { display: grid; gap: 10px; margin-top: 28px; }
 .manual-actions > * { border-radius: 28px; min-height: 46px; font-weight: 700; }
 .manual-actions a { background: var(--panel); color: var(--ink); text-decoration: none; }
-.trade-tabs :deep(.trade-tab-list) { width: 100%; height: auto; padding: 4px; border-radius: 32px; background: var(--panel); border: 1px solid var(--line); margin-bottom: 28px; }
-.trade-tab-list :deep([role=tab]) { min-height: 42px; border: 0; border-radius: 28px; color: var(--trade-muted); background: transparent; box-shadow: none; }
-.trade-tab-list :deep([data-state=active]) { background: var(--bg); color: var(--trade-primary); font-weight: 700; }
 .manual-history { max-width: none; margin-top: 0; }
 .manual-history li { padding: 18px; }
 .manual-history li > div:first-of-type { min-width: 0; }
@@ -307,7 +278,4 @@ main { width: min(900px, 92%); margin: 40px auto; }
 .record-values strong.sell { color: #d54359; }
 .dark .record-values strong.sell { color: #ff7284; }
 .manual-history small { color: var(--trade-muted); }
-header :deep(.el-step__head.is-success .el-step__icon-inner svg) {
-  scale: 1.45;
-}
 </style>

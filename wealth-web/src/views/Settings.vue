@@ -2,8 +2,6 @@
 import { computed } from 'vue'
 import { DollarSign } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Button } from '@/components/ui/button'
 import SiteHeader from '../components/SiteHeader.vue'
 import { useBeijingTheme } from '../useBeijingTheme'
 import { currencies, portfolioCurrency, dividendCurrency, setPortfolioCurrency, setDividendCurrency } from '../currencyPreferences'
@@ -11,7 +9,7 @@ import { currencies, portfolioCurrency, dividendCurrency, setPortfolioCurrency, 
 const route = useRoute()
 const router = useRouter()
 const { dark, setTheme } = useBeijingTheme()
-const flags = { USD: '🇺🇸', CNY: '🇨🇳', HKD: '🇭🇰' }
+const currencyItems = Object.entries(currencies).map(([value, name]) => ({ value, label: value + ' · ' + name }))
 const sections = computed(() => [
   { title: '投资组合', value: portfolioCurrency.value, update: setPortfolioCurrency },
   { title: '股息', value: dividendCurrency.value, update: setDividendCurrency },
@@ -30,28 +28,16 @@ const isCurrency = computed(() => route.name === 'currency-settings')
       </RouterLink>
       <h1>{{ isCurrency ? '货币与投资组合' : '设置' }}</h1>
       <h2 v-if="!isCurrency">通用</h2>
-      <Button v-if="!isCurrency" as-child variant="outline" class="setting-link">
-        <RouterLink :to="{ name: 'currency-settings' }">
+      <UButton v-if="!isCurrency" :to="{ name: 'currency-settings' }" color="neutral" variant="outline" class="setting-link">
+
           <span class="setting-icon" aria-hidden="true"><DollarSign class="setting-currency-symbol" :size="28" /></span>
           <span class="setting-copy"><strong>货币与投资组合</strong><small>投资组合、股息</small></span>
           <span aria-hidden="true">›</span>
-        </RouterLink>
-      </Button>
+      </UButton>
       <section v-else class="currency-panel">
         <div v-for="section in sections" :key="section.title" class="currency-section">
           <h2>{{ section.title }}</h2>
-          <Select :model-value="section.value" @update:model-value="section.update">
-            <SelectTrigger class="currency-trigger" :aria-label="section.title + '货币'">
-              <SelectValue>{{ section.value }}</SelectValue>
-            </SelectTrigger>
-            <SelectContent class="currency-menu">
-              <div class="currency-menu-heading">显示货币</div>
-              <SelectItem v-for="(name, code) in currencies" :key="code" :value="code" :text-value="code" class="currency-option">
-                <span class="currency-flag" aria-hidden="true">{{ flags[code] }}</span>
-                <span><strong>{{ code }}</strong><small>{{ name }}</small></span>
-              </SelectItem>
-            </SelectContent>
-          </Select>
+          <USelect :items="currencyItems" :model-value="section.value" :aria-label="section.title + '货币'" @update:model-value="section.update" />
         </div>
       </section>
     </main>

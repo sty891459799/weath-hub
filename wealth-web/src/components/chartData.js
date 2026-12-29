@@ -42,9 +42,12 @@ export function tradesFor(rows, trades, symbol) {
     .sort((a, b) => a.date.localeCompare(b.date))
     .map(t => ({
       time: t.date, price: Number(t.price), position: 'atPriceMiddle',
-      shape: t.side === 'BUY' ? 'arrowUp' : 'arrowDown',
-      color: t.side === 'BUY' ? '#00ba91' : '#ff525e',
-      text: (t.side === 'BUY' ? '买 ' : '卖 ') + t.quantity + ' @ ' + t.price,
+      shape: 'circle',
+      color: tradeMarkerColors[t.side],
+      label: t.side === 'BUY' ? '买入' : '卖出',
+      size: 1.3,
     }))
 }
+
+export const tradeMarkerColors = { BUY: '#e44055', SELL: '#267be5' }
 

@@ -1,26 +1,15 @@
 <script setup>
-import { toast } from 'vue-sonner'
+import { useToast } from '@nuxt/ui/composables'
 import * as auth from '../api/auth'
-import { computed, reactive, ref } from 'vue'
-import { ElButton, ElForm, ElFormItem, ElInput } from 'element-plus'
-import 'element-plus/es/components/form/style/css'
-import 'element-plus/es/components/input/style/css'
-import 'element-plus/es/components/button/style/css'
+import { reactive, ref } from 'vue'
 
 import router, { username as user, notice } from '../router'
 
+const toast = useToast()
 const registering = ref(false)
-const form = ref()
+const showPassword = ref(false)
 const credentials = reactive({ account: '', email: '', password: '' })
-const rules = computed(() => ({
-  account: [{ required: true, whitespace: true, message: registering.value ? '请输入用户名' : '请输入账号', trigger: 'blur' }],
-  email: [
-    { required: true, message: '请输入电子邮件', trigger: 'blur' },
-    { type: 'email', message: '请输入有效的电子邮件地址', trigger: 'blur' },
-  ],
-  password: [{ required: true, whitespace: true, message: '请输入密码', trigger: 'blur' }],
-}))
-if (notice.value) toast.error(notice.value)
+if (notice.value) toast.add({ title: notice.value, color: 'error' })
 notice.value = ''
 const busy = ref(false)
 
@@ -33,10 +22,13 @@ async function submit() {
   if (busy.value) return
   busy.value = true
   try {
-    if (!await form.value.validate().catch(fields => {
-      toast.error(Object.values(fields ?? {}).flat()[0]?.message || '请检查表单内容。')
-      return false
-    })) return
+    const error = !credentials.account.trim() ? (registering.value ? '请输入用户名' : '请输入账号')
+      : registering.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(credentials.email.trim()) ? '请输入有效的电子邮件地址'
+      : !credentials.password.trim() ? '请输入密码' : ''
+    if (error) {
+      toast.add({ title: error, color: 'error' })
+      return
+    }
     const username = credentials.account.trim()
     const password = credentials.password
     if (registering.value) {
@@ -44,55 +36,45 @@ async function submit() {
       switchMode()
       credentials.account = username
       credentials.email = ''
-      toast.success(notice)
+      toast.add({ title: notice, color: 'success' })
       return
     }
     user.value = await auth.login({ username, password })
     await router.replace('/home')
     credentials.password = ''
-  } catch (error) { toast.error(error.message) }
+  } catch (error) { toast.add({ title: error.message, color: 'error' }) }
   finally { busy.value = false }
 }
 
 </script>
 
 <template>
-  <ElButton class="switch" link :disabled="busy" @click="switchMode">
+  <UButton class="switch" variant="ghost" :disabled="busy" @click="switchMode">
     {{ registering ? '返回登录' : '注册' }}
-  </ElButton>
-  <ElForm :key="registering" novalidate ref="form" class="login" :model="credentials" :rules="rules"
-    label-position="top" hide-required-asterisk :show-message="false" size="large"
-    @submit.prevent="submit">
+  </UButton>
+  <UForm :key="registering" :state="credentials" class="login" novalidate @submit="submit">
     <h1>{{ registering ? '注册' : '登录' }}</h1>
-    <ElFormItem :label="registering ? '用户名' : '账号'" prop="account">
-      <ElInput v-model="credentials.account" autocomplete="username" />
-    </ElFormItem>
-    <ElFormItem v-if="registering" label="电子邮件" prop="email">
-      <ElInput v-model.trim="credentials.email" type="email" autocomplete="email" />
-    </ElFormItem>
-    <ElFormItem label="密码" prop="password">
-      <ElInput v-model="credentials.password" type="password" show-password :autocomplete="registering ? 'new-password' : 'current-password'" />
-    </ElFormItem>
-    <ElButton type="primary" native-type="submit" :loading="busy">{{ registering ? '创建账户' : '登录' }}</ElButton>
-  </ElForm>
+    <UFormField :label="registering ? '用户名' : '账号'" name="account">
+      <UInput v-model="credentials.account" autocomplete="username" size="xl" class="w-full" />
+    </UFormField>
+    <UFormField v-if="registering" label="电子邮件" name="email">
+      <UInput v-model="credentials.email" type="email" autocomplete="email" size="xl" class="w-full" />
+    </UFormField>
+    <UFormField label="密码" name="password">
+      <UInput v-model="credentials.password" :type="showPassword ? 'text' : 'password'"
+        :autocomplete="registering ? 'new-password' : 'current-password'" size="xl" class="w-full">
+        <template #trailing>
+          <UButton type="button" :icon="showPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+            color="neutral" variant="ghost" size="xs" :aria-label="showPassword ? '隐藏密码' : '显示密码'" @click="showPassword = !showPassword" />
+        </template>
+      </UInput>
+    </UFormField>
+    <UButton type="submit" :loading="busy" size="xl" block>{{ registering ? '创建账户' : '登录' }}</UButton>
+  </UForm>
 </template>
 
 <style scoped>
-.login {
-  width: min(100%, 410px);
-  --el-color-primary: #16be91;
-  --el-color-primary-light-3: #10a980;
-  --el-color-primary-dark-2: #0e9471;
-  --el-border-radius-base: 7px;
-  --el-border-color: #cad2de;
-  --el-color-danger: #c62b3b;
-}
-h1 { margin: 0 0 36px; font-size: 36px; line-height: 1.25; }
-.login .el-form-item { margin-bottom: 30px; }
-.login :deep(.el-form-item__label) { color: #526078; font-size: 15px; }
-.login :deep(.el-form-item__content) { position: relative; }
-.login :deep(.el-input__wrapper) { min-height: 52px; font-size: 16px; }
-.login .el-button--primary { width: 100%; height: 52px; font-size: 18px; font-weight: 700; }
-.switch.el-button { position: absolute; right: 5%; top: 24px; color: #008667; font-size: 16px; }
+.login { display: grid; gap: 22px; width: min(100%, 410px); }
+h1 { margin: 0 0 10px; font-size: 36px; font-weight: 700; line-height: 1.25; }
+.switch { position: absolute; right: 5%; top: 24px; }
 </style>
-

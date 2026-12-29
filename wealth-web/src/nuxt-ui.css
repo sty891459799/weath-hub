@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+:root {
+  --ui-primary: var(--color-blue-600);
+  --ui-radius: .625rem;
+  --market-search-overlay: rgb(128 128 128 / 36%);
+}
+
+.dark {
+  --ui-primary: var(--color-blue-400);
+}

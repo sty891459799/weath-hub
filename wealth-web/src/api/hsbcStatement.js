@@ -14,6 +14,10 @@ export function listStatements() {
   return http.get('/trades/hsbc/trades')
 }
 
+export function listStockTrades(symbol, signal) {
+  return http.get('/trades/hsbc/trades', { params: { symbol }, signal })
+}
+
 export function pageStatements(params, signal) {
   return http.get('/trades/hsbc/trades/page', { params, signal })
 }

@@ -2,21 +2,20 @@
 import { ref } from 'vue'
 import holyxieBrand from '../assets/holyxie-brand.png'
 import holyxieBrandDark from '../assets/holyxie-brand-dark.png'
-import { ElButton, ElPopover, ElSwitch } from 'element-plus'
-import 'element-plus/es/components/switch/style/css'
-import 'element-plus/es/components/button/style/css'
-import 'element-plus/es/components/input/style/css'
-import 'element-plus/es/components/popover/style/css'
 import MarketSearch from './MarketSearch.vue'
 import router, { username, notice } from '../router'
 import { logout } from '../api/auth'
-import { History, Settings } from 'lucide-vue-next'
-import { UserFilled, SwitchButton, Upload } from '@element-plus/icons-vue'
+import { History, Settings, UserRound as UserFilled, Power as SwitchButton, Upload } from 'lucide-vue-next'
 import { stocks } from './watchlistData'
 
 defineProps({ dark: Boolean })
 const emit = defineEmits(['theme-change', 'brand-click'])
 const busy = ref(false)
+const profileOpen = ref(false)
+function openProfilePage(name) {
+  profileOpen.value = false
+  return router.push({ name })
+}
 
 const funds = [
   stocks.find(([code]) => code === 'SGOV'),
@@ -44,8 +43,9 @@ async function signOut() {
         <img :src="dark ? holyxieBrandDark : holyxieBrand" alt="" width="250" />
       </button>
       <MarketSearch :groups="groups" @select="openMarketDetail" />
-      <ElPopover trigger="click" placement="bottom-end" width="min(320px, calc(100vw - 24px))" :show-arrow="false" :teleported="false" popper-class="profile">
-        <template #reference><ElButton class="profile-trigger" circle :icon="UserFilled" aria-label="账户菜单" /></template>
+      <UPopover v-model:open="profileOpen" :content="{ align: 'end' }" :portal="false" :ui="{ content: 'profile' }">
+        <UButton class="profile-trigger" color="neutral" variant="soft" icon="i-lucide-user-round" aria-label="账户菜单" />
+        <template #content>
         <div class="profile-identity">
           <span class="profile-avatar" aria-hidden="true"><UserFilled width="22" /></span>
           <div class="profile-account">
@@ -54,13 +54,14 @@ async function signOut() {
           </div>
         </div>
         <div class="theme-status">
-          <div class="theme-row"><span>深色模式</span><ElSwitch :model-value="dark" aria-label="深色模式" @change="emit('theme-change', $event)" /></div>
+          <div class="theme-row"><span>深色模式</span><USwitch :model-value="dark" aria-label="深色模式" @change="emit('theme-change', !dark)" /></div>
         </div>
-        <button class="profile-logout" @click="router.push({ name: 'trade-import' })"><Upload width="18" height="18" aria-hidden="true" />导入交易</button>
-        <button class="profile-logout" @click="router.push({ name: 'trade-records' })"><History :size="18" aria-hidden="true" />导入记录</button>
-        <button class="profile-logout" @click="router.push({ name: 'settings' })"><Settings :size="18" aria-hidden="true" />设置</button>
-        <button class="profile-logout" :disabled="busy" @click="signOut"><SwitchButton width="18" height="18" />退出登录</button>
-      </ElPopover>
+        <UButton color="neutral" variant="ghost" class="profile-logout" @click="openProfilePage('trade-import')"><Upload :size="18" />导入交易</UButton>
+        <UButton color="neutral" variant="ghost" class="profile-logout" @click="openProfilePage('trade-records')"><History :size="18" />导入记录</UButton>
+        <UButton color="neutral" variant="ghost" class="profile-logout" @click="openProfilePage('settings')"><Settings :size="18" />设置</UButton>
+        <UButton color="neutral" variant="ghost" class="profile-logout" :disabled="busy" @click="signOut"><SwitchButton :size="18" />退出登录</UButton>
+        </template>
+      </UPopover>
     </header>
 </template>
 
@@ -71,14 +72,12 @@ async function signOut() {
 header { justify-content: space-between; padding: 5px 3%; position: sticky; top: 0; z-index: 20; background: var(--bg); }
 .brand { border-radius: 8px; }
 .brand img { display: block; width: clamp(132px, 24vw, 250px); height: auto; border-radius: inherit; }
-header .profile-trigger { width: 42px; height: 42px; background: #475569; border: none; color: white; font-size: 22px; }
-header :deep(.profile) { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; padding: 0; }
+header .profile-trigger { width: 42px; height: 42px; justify-content: center; border-radius: 50%; }
+header :deep(.profile) { width: min(320px, calc(100vw - 24px)); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; padding: 0; }
 .site-header--light :deep(.profile) {
-  --el-border-color-light: var(--surface-border, var(--line));
-  --el-box-shadow-light: var(--menu-shadow, 0 8px 24px rgb(24 40 64 / 14%));
   background: var(--bg);
-  border-color: var(--surface-border);
-  box-shadow: var(--el-box-shadow-light);
+  border-color: var(--surface-border, var(--line));
+  box-shadow: var(--menu-shadow, 0 8px 24px rgb(24 40 64 / 14%));
 }
 .profile-identity { display: flex; align-items: center; gap: 12px; padding: 16px 18px; background: var(--hover); }
 .profile-avatar { display: grid; place-items: center; flex: 0 0 42px; height: 42px; border-radius: 50%; background: #475569; color: white; }
