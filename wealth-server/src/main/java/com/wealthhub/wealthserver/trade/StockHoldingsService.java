@@ -30,19 +30,25 @@ public class StockHoldingsService {
     }
 
     public PortfolioSnapshot snapshot(String username) {
-        var rows = list(username);
-        var symbols = rows.stream().filter(row -> row.quantity() != null && row.quantity() > 0)
-                .map(Holding::symbol).toList();
-        return new PortfolioSnapshot(rows, quotes.read(symbols),
-                directory.namesFor(rows.stream().map(Holding::symbol).toList()));
+        var groups = groupTrades(username);
+        var rows = groups.values().stream().map(StockHoldingsService::calculate).toList();
+        var published = quotes.read(groups.keySet());
+        var dailyPnl = DailyStockPnl.calculate(groups, published);
+        published.keySet().retainAll(rows.stream()
+                .filter(row -> row.quantity() != null && row.quantity() > 0).map(Holding::symbol).toList());
+        return new PortfolioSnapshot(rows, published, directory.namesFor(groups.keySet()), dailyPnl);
     }
 
     public List<Holding> list(String username) {
+        return groupTrades(username).values().stream().map(StockHoldingsService::calculate).toList();
+    }
+
+    private Map<String, List<ImportedTrade>> groupTrades(String username) {
         var bySymbol = new TreeMap<String, List<ImportedTrade>>();
         for (var row : trades.list(username)) {
             bySymbol.computeIfAbsent(row.symbol(), symbol -> new ArrayList<>()).add(row);
         }
-        return bySymbol.values().stream().map(StockHoldingsService::calculate).toList();
+        return bySymbol;
     }
 
     private static Holding calculate(List<ImportedTrade> rows) {
@@ -52,6 +58,10 @@ public class StockHoldingsService {
         BigDecimal cost = BigDecimal.ZERO;
         BigDecimal realized = BigDecimal.ZERO;
         long quantity = 0;
+        long soldQuantity = 0;
+        BigDecimal grossSales = BigDecimal.ZERO;
+        long boughtQuantity = 0;
+        BigDecimal grossBuys = BigDecimal.ZERO;
         boolean complete = true;
         for (var row : rows) {
             boolean buy = "BUY".equals(row.side());
@@ -60,10 +70,14 @@ public class StockHoldingsService {
             endOfDay.merge(row.tradeDate(), buy ? (long) row.quantity() : -(long) row.quantity(), Long::sum);
             var amount = new BigDecimal(row.settlementAmount()).abs();
             if (buy) {
+                boughtQuantity += row.quantity();
+                grossBuys = grossBuys.add(new BigDecimal(row.price()).multiply(BigDecimal.valueOf(row.quantity())));
                 quantity += row.quantity();
                 cost = cost.add(amount);
             } else {
                 if (quantity < row.quantity()) complete = false;
+                soldQuantity += row.quantity();
+                grossSales = grossSales.add(new BigDecimal(row.price()).multiply(BigDecimal.valueOf(row.quantity())));
                 if (complete) {
                     var released = quantity == row.quantity() ? cost
                             : cost.multiply(BigDecimal.valueOf(row.quantity()))
@@ -82,12 +96,19 @@ public class StockHoldingsService {
         }
         var average = complete && quantity > 0
                 ? cost.divide(BigDecimal.valueOf(quantity), 12, RoundingMode.HALF_EVEN) : null;
+        var averageSale = soldQuantity > 0
+                ? grossSales.divide(BigDecimal.valueOf(soldQuantity), 12, RoundingMode.HALF_EVEN) : null;
+        var averageBuy = boughtQuantity > 0
+                ? grossBuys.divide(BigDecimal.valueOf(boughtQuantity), 12, RoundingMode.HALF_EVEN) : null;
         return new Holding(rows.getFirst().symbol(), quantityKnown ? quantity : null,
                 complete ? cost.toPlainString() : null, average == null ? null : average.toPlainString(),
-                complete ? realized.toPlainString() : null);
+                complete ? realized.toPlainString() : null,
+                soldQuantity, averageSale == null ? null : averageSale.toPlainString(),
+                averageBuy == null ? null : averageBuy.toPlainString());
     }
 
-    public record Holding(String symbol, Long quantity, String cost, String averageCost, String realizedPnl) {}
+    public record Holding(String symbol, Long quantity, String cost, String averageCost, String realizedPnl,
+                          long soldQuantity, String averageSalePrice, String averageBuyPrice) {}
     public record PortfolioSnapshot(List<Holding> holdings, Map<String, ClosingQuotesService.ClosingQuote> quotes,
-                                    Map<String, String> names) {}
+                                    Map<String, String> names, DailyStockPnl dailyPnl) {}
 }

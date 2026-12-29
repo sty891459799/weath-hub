@@ -41,7 +41,8 @@ public class HistoryController {
                  BigDecimal close, BigDecimal volume) {}
 
     @GetMapping("/history")
-    List<Point> history(@RequestParam String symbol, @RequestParam(defaultValue = "22") int limit)
+    List<Point> history(@RequestParam String symbol, @RequestParam(defaultValue = "22") int limit,
+                        @RequestParam(required = false) LocalDate before)
             throws InterruptedException {
         if (!symbol.matches("[A-Z][A-Z0-9.]{0,11}|[0-9]{6}\\.FUND") || limit < 1 || limit > 5000) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "标的或查询范围无效。");
@@ -51,8 +52,9 @@ public class HistoryController {
             if (apiKey.isBlank()) {
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "请先配置 Twelve Data 密钥。");
             }
+            var endDate = before == null ? "" : "&end_date=" + before.minusDays(1) + "%2023:59:59";
             var request = HttpRequest.newBuilder(URI.create("https://api.twelvedata.com/time_series?symbol="
-                    + symbol + "&interval=1day&outputsize=" + limit))
+                    + symbol + "&interval=1day&adjust=splits&outputsize=" + limit + endDate))
                     .timeout(Duration.ofSeconds(10)).header("Authorization", "apikey " + apiKey).build();
             var response = http.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() == 429) {
@@ -62,7 +64,9 @@ public class HistoryController {
             var body = json.readTree(response.body());
             var values = body.path("values");
             if (!values.isArray()) throw unavailable();
-            return parseBars(values);
+            var points = parseBars(values);
+            return before == null ? points : points.stream()
+                    .filter(point -> LocalDate.parse(point.date()).isBefore(before)).toList();
         } catch (IOException | java.time.format.DateTimeParseException | IllegalArgumentException ex) {
             throw unavailable();
         }

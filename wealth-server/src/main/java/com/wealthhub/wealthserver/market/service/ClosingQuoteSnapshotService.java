@@ -37,7 +37,7 @@ public class ClosingQuoteSnapshotService {
     public void refresh() {
         var now = ZonedDateTime.now(NEW_YORK);
         var target = ClosingQuotesService.closingCutoff(now.minusMinutes(30));
-        var required = store.heldSymbols();
+        var required = store.heldSymbols(target);
         if (required.isEmpty()) return;
 
         var missing = new TreeSet<>(required);

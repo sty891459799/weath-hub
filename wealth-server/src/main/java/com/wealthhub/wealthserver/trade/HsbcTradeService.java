@@ -55,6 +55,13 @@ public class HsbcTradeService {
         return trades.list(userId(username));
     }
 
+    public List<ImportedTrade> listBySymbol(String username, String symbol) {
+        if (!symbol.matches("[A-Z][A-Z0-9.]{0,15}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return trades.listBySymbol(userId(username), symbol);
+    }
+
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public ImportedTradePage page(String username, String symbol, String side, java.time.LocalDate from,
                                   java.time.LocalDate to, int page, int size) {

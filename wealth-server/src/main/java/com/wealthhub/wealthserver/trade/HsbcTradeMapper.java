@@ -25,6 +25,9 @@ public interface HsbcTradeMapper {
              <if test="to != null">AND trade_date &lt;= #{to}</if>
             """;
 
+    @Select("SELECT " + ROW_FIELDS + ", DATE_FORMAT(imported_at, '%Y-%m-%dT%H:%i:%sZ') AS importedAt FROM hsbc_trade WHERE user_id = #{userId} AND symbol = #{symbol} ORDER BY trade_date, source_ref")
+    List<ImportedTrade> listBySymbol(long userId, String symbol);
+
     @Select("<script>SELECT COUNT(*) " + FILTERS + "</script>")
     long count(long userId, String symbol, String side, LocalDate from, LocalDate to);
 

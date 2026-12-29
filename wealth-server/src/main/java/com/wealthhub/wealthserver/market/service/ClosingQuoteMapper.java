@@ -13,11 +13,13 @@ public interface ClosingQuoteMapper {
     @Select("""
             SELECT DISTINCT symbol FROM (
                 SELECT symbol FROM hsbc_trade
+                WHERE trade_date <= #{date}
                 GROUP BY user_id, symbol
                 HAVING SUM(CASE WHEN side = 'BUY' THEN quantity ELSE -quantity END) > 0
+                    OR MAX(trade_date) = #{date}
             ) positions ORDER BY symbol
             """)
-    List<String> heldSymbols();
+    List<String> heldSymbols(LocalDate date);
 
     @Select("SELECT symbol FROM closing_quote WHERE quote_date = #{date}")
     List<String> storedSymbols(LocalDate date);
@@ -48,9 +50,9 @@ public interface ClosingQuoteMapper {
     @Insert("""
             INSERT INTO closing_quote_publication (id, refresh_run_count, last_refresh_started_at_utc)
             VALUES (1, 1, UTC_TIMESTAMP(3)) AS incoming
-            ON DUPLICATE KEY UPDATE refresh_run_count = refresh_run_count + 1,
+            ON DUPLICATE KEY UPDATE refresh_run_count = closing_quote_publication.refresh_run_count + 1,
                 last_refresh_started_at_utc = GREATEST(
-                    COALESCE(last_refresh_started_at_utc, incoming.last_refresh_started_at_utc),
+                COALESCE(closing_quote_publication.last_refresh_started_at_utc, incoming.last_refresh_started_at_utc),
                     incoming.last_refresh_started_at_utc)
             """)
     void recordRefreshStart();

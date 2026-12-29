@@ -46,8 +46,8 @@ public class HsbcStatementController {
     }
 
     @GetMapping("/trades")
-    public List<ImportedTrade> trades(Principal principal) {
-        return trades.list(principal.getName());
+    public List<ImportedTrade> trades(Principal principal, @RequestParam(required = false) String symbol) {
+        return symbol == null ? trades.list(principal.getName()) : trades.listBySymbol(principal.getName(), symbol);
     }
 
     @GetMapping("/trades/page")
