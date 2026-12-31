@@ -81,7 +81,7 @@ public class HsbcStatementController {
     }
 
     @PostMapping(value = "/preview", consumes = "multipart/form-data")
-    public StatementPreview preview(@RequestParam("file") MultipartFile file) {
+    public StatementPreview preview(Principal principal, @RequestParam("file") MultipartFile file) {
         if (file.getSize() > 15L * 1024 * 1024) {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE);
         }
@@ -89,7 +89,7 @@ public class HsbcStatementController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         try {
-            return service.preview(file.getBytes());
+            return trades.checkPreview(principal.getName(), service.preview(file.getBytes()));
         } catch (IOException exception) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
         }

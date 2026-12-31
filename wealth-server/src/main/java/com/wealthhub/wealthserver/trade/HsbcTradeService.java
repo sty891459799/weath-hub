@@ -3,6 +3,7 @@ package com.wealthhub.wealthserver.trade;
 import com.wealthhub.wealthserver.trade.dto.ImportedTradePage;
 import com.wealthhub.wealthserver.trade.dto.ImportedTrade;
 import com.wealthhub.wealthserver.trade.dto.ManualTradeRequest;
+import com.wealthhub.wealthserver.trade.dto.StatementPreview;
 import com.wealthhub.wealthserver.trade.dto.StatementPreview.Row;
 import com.wealthhub.wealthserver.user.SysUserMapper;
 import org.springframework.dao.DuplicateKeyException;
@@ -15,6 +16,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 
 @Service
 public class HsbcTradeService {
@@ -34,6 +37,29 @@ public class HsbcTradeService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         return saveRows(username, rows, "PDF");
+    }
+
+    public StatementPreview checkPreview(String username, StatementPreview preview) {
+        if (preview.rows().isEmpty()) return preview;
+        var refs = preview.rows().stream().map(Row::sourceRef).distinct().toList();
+        var existing = new HashMap<String, Row>();
+        long userId = userId(username);
+        for (int start = 0; start < refs.size(); start += 1000) {
+            for (Row row : trades.findByRefs(userId, refs.subList(start, Math.min(start + 1000, refs.size())))) {
+                existing.put(row.sourceRef(), row);
+            }
+        }
+        var duplicates = new LinkedHashSet<String>();
+        var conflicts = new LinkedHashSet<String>();
+        for (Row row : preview.rows()) {
+            Row saved = existing.get(row.sourceRef());
+            if (saved == null) continue;
+            if (sameTrade(saved, row)) duplicates.add(row.sourceRef());
+            else conflicts.add(row.sourceRef());
+        }
+        duplicates.removeAll(conflicts);
+        return new StatementPreview(preview.rows(), preview.skipped(), preview.status(), preview.dividends(),
+                preview.fees(), preview.otherNonTrades(), preview.unsupported(), List.copyOf(duplicates), List.copyOf(conflicts));
     }
 
     @Transactional

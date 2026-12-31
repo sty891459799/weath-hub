@@ -145,7 +145,7 @@ button { background:none; color:var(--ink); cursor:pointer; display:flex; align-
 .search-type-icon { display:inline-grid; place-items:center; }
 .types .search-type-icon { background:var(--accent); color:white; border-radius:50%; width:25px; height:25px; }
 button[aria-pressed=true] { background:var(--accent); color:white; }
-.list { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--hover) transparent; }
+.list { flex:1; min-height:0; overflow:auto; }
 .row:disabled { opacity: .6; cursor: progress; }
 .row { width:100%; padding:13px 16px; text-align:left; gap:15px; border-radius:18px; font-size:16px; font-weight:600; }
 .row.active,.row:hover,.row:focus-visible { background:var(--hover); }

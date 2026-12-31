@@ -1,5 +1,5 @@
 <script setup>
-import { useToast } from '@nuxt/ui/composables'
+import { useAppToast } from '../useAppToast'
 import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -8,7 +8,7 @@ import StockLogo from '../components/StockLogo.vue'
 import { confirmStatements, readStatement, saveManualTrade } from '../api/hsbcStatement'
 import { useBeijingTheme } from '../useBeijingTheme'
 
-const toast = useToast()
+const toast = useAppToast()
 const route = useRoute()
 const router = useRouter()
 const { dark } = useBeijingTheme()
@@ -21,6 +21,7 @@ const previewColumns = [
   { accessorKey: 'quantity', header: '股数' },
   { accessorKey: 'price', header: '单价（USD）' },
   { accessorKey: 'settlementAmount', header: '交收金额' },
+  { accessorKey: 'importStatus', header: '导入状态' },
 ]
 let pendingManual
 const form = reactive({ side: 'BUY', tradeDate: '', quantity: 1, price: '' })
@@ -32,7 +33,13 @@ const previewLabels = {
   SUCCESS: '成功解析',
 }
 const batches = ref([])
-const rows = computed(() => batches.value.flatMap(batch => batch.rows))
+const rows = computed(() => batches.value.flatMap(batch => batch.rows.filter(row => row.importStatus === 'READY')))
+const hasConflicts = computed(() => batches.value.some(batch => batch.conflictRefs?.length))
+const importStatuses = {
+  READY: { label: '可导入', color: 'neutral' },
+  DUPLICATE: { label: '已导入', color: 'neutral' },
+  CONFLICT: { label: '流水号冲突', color: 'error' },
+}
 const busy = ref(false)
 async function processFiles(files) {
   if (busy.value || !files.length) return
@@ -50,6 +57,12 @@ async function processFiles(files) {
       } else {
         try {
           Object.assign(batch, await readStatement(file))
+          const duplicates = new Set(batch.duplicateRefs)
+          const conflicts = new Set(batch.conflictRefs)
+          batch.rows = batch.rows.map(row => ({
+            ...row,
+            importStatus: conflicts.has(row.sourceRef) ? 'CONFLICT' : duplicates.has(row.sourceRef) ? 'DUPLICATE' : 'READY',
+          }))
         } catch (failure) {
           batch.status = failure.response?.status === 422 ? '无法读取该 PDF。' : failure.message
         }
@@ -63,14 +76,14 @@ async function processFiles(files) {
 
 
 async function saveStatements() {
-  if (busy.value || !rows.value.length) return
+  if (busy.value || hasConflicts.value || !rows.value.length) return
   if (rows.value.length > 5000) {
     toast.add({ title: '一次最多保存 5000 笔交易，请分批上传。', color: 'error' })
     return
   }
   busy.value = true
   try {
-    const result = await confirmStatements(rows.value)
+    const result = await confirmStatements(rows.value.map(({ importStatus, ...row }) => row))
     toast.add({ title: '已保存 ' + result.inserted + ' 笔，跳过重复 ' + result.duplicates + ' 笔。', color: 'success' })
     batches.value = []
   } catch (failure) {
@@ -111,7 +124,7 @@ function reset() { batches.value = [] }
   <div class="trade-import" :class="{ dark, 'manual-page': manual }">
     <header>
       <strong>{{ manual ? '手动录入' : '导入交易' }}</strong>
-      <UStepper v-if="!manual" :items="importSteps" :model-value="rows.length ? 'preview' : 'upload'" disabled class="w-[min(410px,65%)]" />
+      <UStepper v-if="!manual" :items="importSteps" :model-value="batches.length ? 'preview' : 'upload'" disabled class="w-[min(410px,65%)]" />
       <RouterLink :to="{ name: 'home' }" aria-label="返回首页">×</RouterLink>
     </header>
     <main>
@@ -156,7 +169,8 @@ function reset() { batches.value = [] }
           <details v-for="(batch, index) in batches" :key="index" open>
             <summary>
               {{ batch.name }} · {{ previewLabels[batch.status] ?? '上传未完成' }}
-              <template v-if="previewLabels[batch.status]"> · {{ batch.rows.length }} 笔可导入</template>
+              <template v-if="previewLabels[batch.status]"> · {{ batch.rows.filter(row => row.importStatus === 'READY').length }} 笔可导入</template>
+              <template v-if="batch.duplicateRefs?.length"> · {{ batch.duplicateRefs.length }} 笔已导入</template>
             </summary>
             <p v-if="batch.skipped">有 {{ batch.skipped }} 笔买卖未能解析，请核对原结单。</p>
             <p v-if="batch.unsupported">已跳过 {{ batch.unsupported }} 笔超出支持范围的买卖（如港币基金）。</p>
@@ -166,10 +180,14 @@ function reset() { batches.value = [] }
             <p v-if="batch.status && !previewLabels[batch.status]">{{ batch.status }}</p>
             <UTable v-if="batch.rows.length" :data="batch.rows" :columns="previewColumns" class="max-h-[360px]" sticky>
               <template #side-cell="{ row }">{{ row.original.side === 'BUY' ? '买入' : '卖出' }}</template>
+              <template #importStatus-cell="{ row }">
+                <UBadge variant="soft" :color="importStatuses[row.original.importStatus].color">{{ importStatuses[row.original.importStatus].label }}</UBadge>
+              </template>
             </UTable>
           </details>
           <div class="actions">
-            <UButton class="confirm-save" :disabled="busy || !rows.length" @click="saveStatements">确认保存 {{ rows.length }} 笔</UButton>
+            <p v-if="hasConflicts" role="status">同一流水号的交易内容不一致，请核对后重新选择结单。</p>
+            <UButton class="confirm-save" :disabled="busy || hasConflicts || !rows.length" @click="saveStatements">确认保存 {{ rows.length }} 笔</UButton>
           </div>
         </section>
         <section v-else class="upload">

@@ -1,5 +1,5 @@
 <script setup>
-import { useToast } from '@nuxt/ui/composables'
+import { useAppToast } from '../useAppToast'
 
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
@@ -10,11 +10,12 @@ import SiteHeader from '../components/SiteHeader.vue'
 import Watchlist from '../components/Watchlist.vue'
 import PortfolioHistoryChart from '../components/PortfolioHistoryChart.vue'
 
-import { Eye as View, EyeOff as Hide, TrendingUp as TrendCharts, FileText as Document, Search } from 'lucide-vue-next'
+import { Eye as View, EyeOff as Hide, TrendingUp as TrendCharts } from 'lucide-vue-next'
 
 import http from '../api/http'
 
-const toast = useToast()
+const toast = useAppToast()
+const pnlTooltipUi = { content: 'z-50 h-auto max-w-[min(20rem,calc(100vw-2rem))] rounded-lg bg-default px-3 py-2 text-left text-highlighted border border-accented ring-0 shadow-md', text: 'overflow-visible whitespace-normal leading-relaxed' }
 const modalUi = {
   content: 'z-40 max-w-sm ring-accented',
   overlay: 'z-30 bg-[color:var(--market-search-overlay)]',
@@ -213,7 +214,6 @@ function toggleAmountVisibility() {
 const cash = ref(null)
 const cashOpen = ref(false)
 const cashDraft = ref('')
-const cashError = ref('')
 const cashSaving = ref(false)
 const cashEndpoint = '/asset-accounts/portfolio/cash-balance'
 const cashFormat = new Intl.NumberFormat('en-US', {
@@ -230,26 +230,18 @@ onMounted(async () => {
 function openCash() {
   if (cash.value === null) return
   cashDraft.value = cash.value
-  cashError.value = ''
   cashOpen.value = true
 }
 async function saveCash() {
   if (cashSaving.value) return
   const input = String(cashDraft.value).trim()
-  if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(input)) {
-    cashError.value = '请输入有效的美元金额，最多两位小数。'
-    toast.add({ title: cashError.value, color: 'error' })
-    return
-  }
   cashSaving.value = true
-  cashError.value = ''
   try {
     const { amount } = await http.put(cashEndpoint, { amount: input })
     cash.value = amount
     cashOpen.value = false
   } catch {
-    cashError.value = '现金余额保存失败，请重试。'
-    toast.add({ title: cashError.value, color: 'error' })
+    toast.add({ title: '现金余额保存失败，请重试。', color: 'error' })
   } finally {
     cashSaving.value = false
   }
@@ -284,7 +276,7 @@ function selectStock([symbol, name]) {
       <template #body>
       <form @submit.prevent="saveCash">
         <UFormField label="金额（USD）">
-          <UInput v-model="cashDraft" inputmode="decimal" autofocus :aria-invalid="Boolean(cashError)" class="w-full" />
+          <UInput v-model="cashDraft" inputmode="decimal" autofocus class="w-full" />
         </UFormField>
         <div class="cash-actions">
           <UButton type="button" color="neutral" variant="outline" :disabled="cashSaving" @click="cashOpen = false">取消</UButton>
@@ -293,9 +285,10 @@ function selectStock([symbol, name]) {
       </form>
       </template>
     </UModal>
-    <main>
-      <section>
+    <main :class="{ 'portfolio-layout': title === '投资组合' }">
+      <section class="portfolio-overview">
         <h1>{{ title }}</h1>
+        <div class="portfolio-overview-content">
         <UTabs :model-value="title" :items="portfolioTabs" :content="false" class="w-fit"
           :ui="tabsUi"
           aria-label="投资组合视图" @update:model-value="selectTab" />
@@ -312,7 +305,12 @@ function selectStock([symbol, name]) {
         <p v-if="title === '股息'">累计股息 · 暂无分红数据</p>
         <p v-else-if="marketValue == null && openHoldings.length">部分持仓缺少估值数据</p>
         <p v-if="title === '投资组合'" class="account-pnl">
-          <span>今日盈亏（USD）</span>
+          <span class="inline-flex items-center gap-1">
+            今日盈亏（USD）
+            <UTooltip text="当日收盘持仓市值 − 前收盘持仓市值 + 当日卖出净收入 − 当日买入净支出。百分比为今日盈亏 ÷ 前收盘持仓市值。" :ui="pnlTooltipUi" :delay-duration="0" :content="{ side: 'top' }">
+              <button type="button" class="pnl-help" aria-label="今日盈亏计算说明"><UIcon name="i-lucide-circle-help" aria-hidden="true" /></button>
+            </UTooltip>
+          </span>
           <strong :class="{ positive: !hidden && dailyPnl?.amount > 0, negative: !hidden && dailyPnl?.amount < 0 }">
             {{ hidden ? '••••••' : (dailyPnl?.amount > 0 ? '+' : '') + money(dailyPnl?.amount) }}
             <span v-if="!hidden && dailyPnl?.rate != null">（{{ accountPnlPercent.format(dailyPnl.rate) }}）</span>
@@ -320,7 +318,12 @@ function selectStock([symbol, name]) {
           <small v-if="dailyPnl?.date">收盘 {{ dailyPnl.date }}</small>
         </p>
         <p v-if="title === '投资组合'" class="account-pnl">
-          <span>持仓盈亏（USD）</span>
+          <span class="inline-flex items-center gap-1">
+            持仓盈亏（USD）
+            <UTooltip text="当前股票持仓市值 − 剩余持仓成本。百分比为持仓盈亏 ÷ 剩余持仓成本。" :ui="pnlTooltipUi" :delay-duration="0" :content="{ side: 'top' }">
+              <button type="button" class="pnl-help" aria-label="持仓盈亏计算说明"><UIcon name="i-lucide-circle-help" aria-hidden="true" /></button>
+            </UTooltip>
+          </span>
           <strong :class="{ positive: !hidden && accountPnl > 0, negative: !hidden && accountPnl < 0 }">
             {{ hidden ? '••••••' : (accountPnl > 0 ? '+' : '') + money(accountPnl) }}
             <span v-if="!hidden && accountUnrealized?.rate != null">（{{ accountPnlPercent.format(accountUnrealized.rate) }}）</span>
@@ -328,18 +331,27 @@ function selectStock([symbol, name]) {
           <small v-if="!hidden && accountPnl == null && holdingRows.length">缺少成本或收盘价</small>
         </p>
         <p v-if="title === '投资组合'" class="account-pnl">
-          <span>累计交易盈亏（USD）</span>
+          <span class="inline-flex items-center gap-1">
+            累计交易盈亏（USD）
+            <UTooltip text="持仓未实现盈亏 + 所有股票已实现盈亏（含已清仓股票），不含股息。悬停图表时显示对应日期的累计值。" :ui="pnlTooltipUi" :delay-duration="0" :content="{ side: 'top' }">
+              <button type="button" class="pnl-help" aria-label="累计交易盈亏计算说明"><UIcon name="i-lucide-circle-help" aria-hidden="true" /></button>
+            </UTooltip>
+          </span>
           <strong :class="{ positive: !hidden && displayedTradingPnl > 0, negative: !hidden && displayedTradingPnl < 0 }">
             {{ hidden ? '••••••' : (displayedTradingPnl > 0 ? '+' : '') + money(displayedTradingPnl) }}
           </strong>
         </p>
-        <PortfolioHistoryChart v-if="title === '投资组合'" :dark="dark" :hidden="hidden"
+        </div>
+      </section>
+      <PortfolioHistoryChart v-if="title === '投资组合'" class="home-chart" :dark="dark" :hidden="hidden"
           @hover-point="hoveredPortfolioPoint = $event" />
         <div v-if="title === '投资组合'" class="summary">
           <article>分析<TrendCharts class="card-icon" aria-hidden="true" /></article>
+          <article>AI 投研<UIcon name="i-lucide-sparkles" class="card-icon" aria-hidden="true" /></article>
+          <article>持仓简报<UIcon name="i-lucide-newspaper" class="card-icon" aria-hidden="true" /></article>
           <article class="cash-card"><button type="button" :disabled="cash === null" @click="openCash">现金<b>{{ hidden ? '••••' : cash === null ? '—' : cashFormat.format(cash) }}</b></button></article>
-          <article class="goal">目标</article>
-          <article class="update-card"><button type="button" @click="updateOpen = true">导入交易<span class="update-icon" aria-hidden="true"><Document /><Search /></span></button></article>
+          <article class="goal">目标<UIcon name="i-lucide-target" class="card-icon" aria-hidden="true" /></article>
+          <article class="update-card"><button type="button" @click="updateOpen = true">交易单录入<UIcon name="i-lucide-file-up" class="card-icon" aria-hidden="true" /></button></article>
           <article class="records-card">
             <UButton :to="{ name: 'trade-records' }" color="neutral" variant="ghost" class="records-link">
               导入记录
@@ -347,8 +359,9 @@ function selectStock([symbol, name]) {
             </UButton>
           </article>
         </div>
-      </section>
-      <Watchlist class="home-watchlist" @select="selectStock" />
+      <div class="home-watchlist-slot">
+        <Watchlist class="home-watchlist" @select="selectStock" />
+      </div>
       <section v-if="title === '投资组合'" class="holdings" aria-labelledby="holdings-title">
         <h2 id="holdings-title">股票持仓</h2>
         <UTabs v-model="holdingsTab" :items="holdingsTabs" :content="false"
@@ -426,12 +439,14 @@ h1,.balance { font-size: clamp(30px,3vw,40px); margin: 0 0 24px; font-weight: 70
 .balance-value--hidden { visibility: hidden; }
 .balance button, p, small, article { color: var(--muted); }
 .account-pnl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
+.pnl-help { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: help; font-size: 14px; }
+.pnl-help:hover, .pnl-help:focus-visible { background: var(--hover); color: var(--ink); }
 .account-pnl strong { color: var(--ink); font-variant-numeric: tabular-nums; }
 .account-pnl .positive { color: var(--trend); }
 .account-pnl .negative { color: #f87171; }
 .light .account-pnl .negative { color: #b91c1c; }
 polyline { fill: none; stroke: var(--trend); stroke-width: 2; }
-.summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 34px; }
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 12px; margin-top: 34px; }
 .holdings { grid-column: 1 / -1; min-width: 0; }
 .holdings h2 { padding: 0; margin-bottom: 12px; border: 0; font-size: 22px; }
 .holdings-table { --symbol-column-width: 5.5rem; width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
@@ -470,6 +485,19 @@ b { display: block; color: var(--ink); font-size: 19px; margin-top: 18px; }
 h2 { justify-content: space-between; padding: 20px; margin: 0; font-size: 17px; border-bottom: 1px solid var(--bg); }
 span:last-child { text-align: right; }
 small { display: block; font-size: 12px; font-weight: normal; margin-top: 3px; }
+@media (min-width: 911px) {
+  .portfolio-layout { row-gap: 0; }
+  .portfolio-layout .portfolio-overview { display: contents; }
+  .portfolio-layout .portfolio-overview > h1 { grid-column: 1; grid-row: 1; }
+  .portfolio-layout .portfolio-overview-content { grid-column: 1; grid-row: 2; min-width: 0; }
+  .portfolio-layout .home-chart { grid-column: 1; grid-row: 3; margin-bottom: 0; }
+  .portfolio-layout .home-watchlist-slot { grid-column: 2; grid-row: 1 / 4; position: relative; min-width: 0; min-height: 0; }
+  .portfolio-layout .home-watchlist { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; isolation: isolate; }
+  .portfolio-layout .home-watchlist :deep(h2) { flex: none; background: var(--panel); border-radius: 11px 11px 0 0; }
+  .portfolio-layout .home-watchlist :deep(.watchlist-rows) { flex: 1; min-height: 0; overflow-y: auto; border-radius: 0 0 11px 11px; }
+  .portfolio-layout .summary { grid-column: 1 / -1; grid-row: 4; }
+  .portfolio-layout .holdings { grid-row: 5; margin-top: clamp(24px, 4vw, 56px); }
+}
 @media(max-width: 910px) {
   main { grid-template-columns: 100%; gap: 32px; padding: 24px 0; }
   .summary { gap: 6px; }
@@ -480,9 +508,6 @@ small { display: block; font-size: 12px; font-weight: normal; margin-top: 3px; }
 @media(max-width: 480px) {
   .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.update-icon { display: flex; align-items: center; margin-top: 14px; color: var(--ink); }
-.update-icon svg { width: 24px; height: 24px; }
-.update-icon svg + svg { margin-left: -3px; transform: translateY(3px); }
 .update-card button { text-align: left; width: 100%; height: 100%; }
 .update-options { display: grid; gap: 10px; }
 .update-options > * { margin: 0; justify-content: flex-start; height: 44px; }
@@ -491,5 +516,7 @@ small { display: block; font-size: 12px; font-weight: normal; margin-top: 3px; }
 .records-link { flex: 1; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; padding: 18px; border-radius: inherit; color: inherit; font: inherit; }
 .cash-card > button { padding: 18px; width: 100%; height: 100%; min-height: inherit; text-align: left; border-radius: inherit; }
 .cash-card > button:hover { background: var(--hover); }
+.cash-card b { color: #f87171; }
+.light .cash-card b { color: #b91c1c; }
 .cash-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 </style>

@@ -58,6 +58,10 @@
 - **WHEN** 用户选择汇丰结单
 - **THEN** 浏览器通过已登录的 `POST /api/v1/trades/hsbc/preview` 请求，以 multipart 字段 `file` 上传不超过 15 MiB 的 PDF。服务端解析并返回候选交易及跳过的交易行数，浏览器显示预览。预览不持久化文件或交易。
 
+### Requirement: 预览已导入交易
+
+汇丰 PDF 预览 SHALL 返回当前用户账本中已导入及内容冲突的流水号。页面标记这些交易，已导入交易不计入保存笔数，存在内容冲突时禁止确认。确认接口仍校验重复和冲突。
+
 #### Scenario: 显示结单日期
 
 - **WHEN** 成功预览的 PDF 文件名采用 YYYY-MM-DD_Statement.pdf 格式

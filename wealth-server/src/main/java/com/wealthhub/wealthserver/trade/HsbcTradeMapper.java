@@ -53,6 +53,10 @@ public interface HsbcTradeMapper {
     @Select("SELECT " + ROW_FIELDS + " FROM hsbc_trade WHERE user_id = #{userId} AND source_ref = #{ref} FOR UPDATE")
     Row findForUpdate(long userId, String ref);
 
+    @Select("<script>SELECT " + ROW_FIELDS + " FROM hsbc_trade WHERE user_id = #{userId} AND source_ref IN "
+            + "<foreach collection='refs' item='ref' open='(' separator=',' close=')'>#{ref}</foreach></script>")
+    List<Row> findByRefs(long userId, List<String> refs);
+
     @Select("SELECT " + ROW_FIELDS + IMPORT_FIELDS + "FROM hsbc_trade WHERE user_id = #{userId} ORDER BY trade_date DESC, source_ref")
     List<ImportedTrade> list(long userId);
 }

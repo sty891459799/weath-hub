@@ -20,6 +20,7 @@ function points(stock, range = 0) {
 <template>
       <aside>
         <h2>自选列表 <small>示例数据</small></h2>
+        <div class="watchlist-rows">
         <button v-for="stock in stocks" :key="stock[0]" :aria-pressed="symbol === stock[0]" :class="{ active: symbol === stock[0], down: stock[3] < 0 }" @click="emit('select', stock)">
           <StockLogo :symbol="stock[0]" />
           <span>{{ stock[0] }}<small>{{ stock[1] }}</small></span>
@@ -27,6 +28,7 @@ function points(stock, range = 0) {
           <span>${{ stock[2] }}<small class="rate">{{ stock[3] > 0 ? '+' : '' }}{{ stock[3].toFixed(2) }}%</small></span>
         </button>
 
+        </div>
       </aside>
 </template>
 

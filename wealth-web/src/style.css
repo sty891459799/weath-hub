@@ -1,4 +1,27 @@
 * { box-sizing: border-box; }
+:root { --scrollbar-thumb: #bdc6d0; --scrollbar-thumb-hover: #8797a9; }
+.dark { --scrollbar-thumb: #59687b; --scrollbar-thumb-hover: #8798ad; }
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  * { scrollbar-width: auto; scrollbar-color: auto; }
+  *::-webkit-scrollbar { width: 9px; height: 9px; }
+  *::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
+  *::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--scrollbar-thumb);
+    background-clip: padding-box;
+  }
+  *::-webkit-scrollbar-thumb:hover,
+  *::-webkit-scrollbar-thumb:active { background-color: var(--scrollbar-thumb-hover); }
+  *::-webkit-scrollbar-button { display: none; }
+}
+
 button:not(:disabled):not([aria-disabled="true"]) { cursor: pointer; }
 body {
   margin: 0;

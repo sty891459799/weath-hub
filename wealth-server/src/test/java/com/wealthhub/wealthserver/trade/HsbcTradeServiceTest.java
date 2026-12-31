@@ -1,5 +1,6 @@
 package com.wealthhub.wealthserver.trade;
 
+import com.wealthhub.wealthserver.trade.dto.StatementPreview;
 import com.wealthhub.wealthserver.trade.dto.StatementPreview.Row;
 import com.wealthhub.wealthserver.user.SysUser;
 import com.wealthhub.wealthserver.user.SysUserMapper;
@@ -43,6 +44,22 @@ class HsbcTradeServiceTest {
         interceptor.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.addAdvice(interceptor);
         service = (HsbcTradeService) proxy.getProxy();
+    }
+
+    @Test
+    void previewDistinguishesDuplicatesAndConflictsWithoutWriting() {
+        var candidates = List.of(row("A", "100"), row("B", "100"), row("C", "100"));
+        when(trades.findByRefs(7L, candidates.stream().map(Row::sourceRef).toList()))
+                .thenReturn(List.of(row("A", "100.00"), row("B", "101")));
+
+        var result = service.checkPreview("demo",
+                new StatementPreview(candidates, 0, StatementPreview.Status.SUCCESS, 0, 0, 0, 0));
+
+        assertEquals(candidates, result.rows());
+        assertEquals(List.of(candidates.get(0).sourceRef()), result.duplicateRefs());
+        assertEquals(List.of(candidates.get(1).sourceRef()), result.conflictRefs());
+        verify(trades, never()).insert(anyLong(), any(), anyString());
+        verifyNoInteractions(events);
     }
 
     @Test

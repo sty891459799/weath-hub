@@ -11,13 +11,13 @@ const history = ref({ start: null, points: [], trades: [] })
 const loading = ref(false)
 const error = ref('')
 const full = ref(false)
-const range = ref(0)
+const range = ref(1)
 const hovered = ref(null)
 const pinned = ref(null)
 const tradeIndex = ref(0)
 const activeTrades = computed(() => trades.value.get(pinned.value?.date) ?? [])
 const activeTrade = computed(() => activeTrades.value[tradeIndex.value])
-const ranges = [{ label: '1个月', months: 1 }, { label: '3个月', months: 3 },
+const ranges = [{ label: '1周', days: 7 }, { label: '1个月', months: 1 }, { label: '3个月', months: 3 },
   { label: '6个月', months: 6 }, { label: '1年', months: 12 }, { label: '全部', months: 0 }]
 const money = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD' })
 const request = new AbortController()
@@ -38,6 +38,11 @@ let chart, market, pnl, resizeObserver, badgeFrame
 
 function updateTradeBadges() {
   cancelAnimationFrame(badgeFrame)
+  const { days, months } = ranges[range.value]
+  if (!full.value || props.hidden || !(days || (months > 0 && months <= 6))) {
+    if (tradeBadges.value.length) tradeBadges.value = []
+    return
+  }
   badgeFrame = requestAnimationFrame(() => {
     if (!chart || !market) return
     const { width, height } = chart.paneSize(0)
@@ -89,16 +94,19 @@ function setRange(index) {
   pinned.value = hovered.value = null
   if (!chart || !history.value.points.length) return
   const rows = history.value.points
-  const months = ranges[index].months
-  if (!months || rows.length < 2) {
+  const { days, months } = ranges[index]
+  if ((!days && !months) || rows.length < 2) {
     chart.timeScale().fitContent()
+    updateTradeBadges()
     return
   }
   const end = rows.at(-1).date
   const cutoff = new Date(end + 'T00:00:00Z')
-  cutoff.setUTCMonth(cutoff.getUTCMonth() - months)
+  if (days) cutoff.setUTCDate(cutoff.getUTCDate() - (days - 1))
+  else cutoff.setUTCMonth(cutoff.getUTCMonth() - months)
   const start = cutoff.toISOString().slice(0, 10)
   chart.timeScale().setVisibleRange({ from: start < rows[0].date ? rows[0].date : start, to: end })
+  updateTradeBadges()
 }
 
 function destroyChart() {
@@ -127,6 +135,8 @@ function render() {
   if (!chart) {
     chart = createChart(canvas.value, {
       autoSize: true,
+      handleScroll: { mouseWheel: full.value },
+      handleScale: { mouseWheel: full.value },
       layout: colors(),
       grid: { vertLines: { visible: false }, horzLines: { color: '#8995a51a' } },
       crosshair: { mode: CrosshairMode.Normal },
@@ -166,6 +176,12 @@ function render() {
 
 function syncFull() {
   full.value = document.fullscreenElement === root.value
+  if (!full.value) pinned.value = null
+  chart?.applyOptions({
+    handleScroll: { mouseWheel: full.value },
+    handleScale: { mouseWheel: full.value },
+  })
+  updateTradeBadges()
 }
 
 async function toggleFull() {
@@ -203,6 +219,9 @@ onBeforeUnmount(() => {
         <span><i class="market-key"></i> 持仓市值</span>
         <span><i class="pnl-key"></i> 累计交易盈亏</span>
       </div>
+      <div v-if="hasValues" class="portfolio-chart-meta">
+        <p class="portfolio-chart-note">起算日 {{ history.start }} · USD · 股票市值不含现金 · 盈亏不含股息</p>
+      </div>
       <div class="portfolio-chart-actions">
         <UButton color="neutral" variant="ghost" size="xs" icon="i-lucide-refresh-cw"
           aria-label="重新读取组合走势" :loading="loading" @click="load" />
@@ -227,7 +246,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="portfolio-chart-stage" @pointermove="updateTradeBadges" @wheel.passive="updateTradeBadges">
         <div ref="canvas" class="portfolio-chart-canvas" :class="{ 'portfolio-chart-canvas--obscured': hidden }" :inert="hidden" :aria-hidden="hidden" @pointerdown="pinned = null" @mouseleave="hovered = null"></div>
-        <button v-for="badge in tradeBadges" v-show="!hidden" :key="badge.date" type="button" class="trade-badge"
+        <button v-for="badge in tradeBadges" v-show="full && !hidden" :key="badge.date" type="button" class="trade-badge"
           :style="{ left: badge.x + 'px', top: badge.y + 'px' }"
           :aria-label="badge.date + '，' + badge.count + ' 笔交易'"
           :aria-expanded="pinned?.date === badge.date" @pointerdown.stop @click.stop="openTradeBadge(badge)">
@@ -269,19 +288,17 @@ onBeforeUnmount(() => {
         </UButton>
       </div>
       <p v-if="missing" class="portfolio-chart-note">部分日期缺行情、拆股资料或交易成本，相关数值留空。</p>
-      <p class="portfolio-chart-note">起算日 {{ history.start }} · USD · 股票市值不含现金 · 盈亏不含股息</p>
-      <a class="portfolio-chart-note" href="https://www.tradingview.com/" target="_blank" rel="noopener">
-        Lightweight Charts™ by TradingView
-      </a>
     </template>
   </section>
 </template>
 
 <style scoped>
 .portfolio-chart { min-width: 0; margin-block: 24px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink); }
-.portfolio-chart:fullscreen { display: flex; flex-direction: column; overflow: auto; margin: 0; padding: clamp(14px, 3vw, 40px); }
+.portfolio-chart:fullscreen { display: flex; flex-direction: column; overflow: auto; margin: 0; padding: clamp(14px, 3vw, 40px); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
 .portfolio-chart-tools, .portfolio-chart-actions, .portfolio-chart-key, .portfolio-chart-ranges { display: flex; align-items: center; gap: 12px; }
-.portfolio-chart-tools { justify-content: space-between; gap: 8px; }
+.portfolio-chart-tools { justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.portfolio-chart-meta { margin-inline-start: auto; text-align: end; }
+.portfolio-chart-meta .portfolio-chart-note { margin: 0; }
 .portfolio-chart-key, .portfolio-chart-ranges { flex-wrap: wrap; }
 .portfolio-chart-key span { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
 .portfolio-chart-key i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }

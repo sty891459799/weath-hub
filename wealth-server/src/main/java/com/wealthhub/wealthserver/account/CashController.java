@@ -24,10 +24,14 @@ public class CashController {
 
     @PutMapping
     public Map<String, String> save(Principal principal, @RequestBody CashBalanceRequest request) {
-        if (request.amount() == null || !request.amount().matches("[0-9]{1,12}(\\.[0-9]{1,2})?")) {
+        var input = request.amount();
+        if (input == null || input.isBlank()) {
+            input = "0";
+        }
+        if (!input.matches("[0-9]{1,12}(\\.[0-9]{1,2})?")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请输入有效的美元金额，最多两位小数。");
         }
-        var amount = new BigDecimal(request.amount()).setScale(2);
+        var amount = new BigDecimal(input).setScale(2);
         return Map.of("amount", cash.save(principal.getName(), amount).toPlainString());
     }
 }
