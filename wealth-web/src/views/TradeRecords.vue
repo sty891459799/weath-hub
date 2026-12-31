@@ -8,6 +8,7 @@ import { useBeijingTheme } from '../useBeijingTheme'
 
 const { dark, setTheme } = useBeijingTheme()
 const toast = useToast()
+const siteHeader = ref()
 const sideItems = [
   { label: '全部', value: 'ALL' },
   { label: '买入', value: 'BUY' },
@@ -124,9 +125,12 @@ onBeforeUnmount(() => pendingRequest?.abort())
 
 <template>
   <div class="records-page" :class="{ dark }">
-    <SiteHeader :dark="dark" @theme-change="setTheme" @brand-click="$router.push({ name: 'home' })" />
+    <SiteHeader ref="siteHeader" :dark="dark" @theme-change="setTheme" @brand-click="$router.push({ name: 'home' })" />
     <main>
-      <h1>导入记录</h1>
+      <div class="records-heading">
+        <h1>导入记录</h1>
+        <UButton type="button" icon="i-lucide-plus" @click="siteHeader?.openManualTradeSearch()">手工导入</UButton>
+      </div>
       <form class="filters" aria-label="交易筛选" @submit.prevent="applyFilters">
         <div><label for="record-symbol">股票代码</label><UInput id="record-symbol" v-model="filters.symbol" placeholder="例如 AAPL" /></div>
         <div>
@@ -189,7 +193,8 @@ onBeforeUnmount(() => pendingRequest?.abort())
 .records-page { --bg: #f5f8fb; --panel: #fff; --ink: #182438; --line: #d7e1ec; min-height: 100vh; background: var(--bg); color: var(--ink); }
 .records-page.dark { --bg: #0b111a; --panel: #151f30; --ink: #edf4ff; --line: #334359; }
 main { width: min(1180px, 94%); margin-inline: auto; padding-block: 32px; }
-h1 { margin: 0 0 24px; font-size: clamp(24px, 3vw, 34px); font-weight: 700; letter-spacing: -.025em; }
+.records-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
+h1 { margin: 0; font-size: clamp(24px, 3vw, 34px); font-weight: 700; letter-spacing: -.025em; }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 16px; align-items: end; margin-bottom: 24px; }
 .filters > div { display: grid; gap: 8px; min-width: 0; }
 .filter-button { background: #2563eb; border-color: #2563eb; color: #fff; }

@@ -124,8 +124,8 @@ function reset() { batches.value = [] }
           </div>
         </div>
         <div class="trade-side" role="group" aria-label="交易类型">
-          <UButton type="button" class="buy-side" :aria-pressed="form.side === 'BUY'" @click="form.side = 'BUY'">＋ 买入</UButton>
-          <UButton type="button" class="sell-side" :aria-pressed="form.side === 'SELL'" @click="form.side = 'SELL'">− 卖出</UButton>
+          <UButton type="button" class="buy-side justify-center" :aria-pressed="form.side === 'BUY'" @click="form.side = 'BUY'">＋ 买入</UButton>
+          <UButton type="button" class="sell-side justify-center" :aria-pressed="form.side === 'SELL'" @click="form.side = 'SELL'">− 卖出</UButton>
         </div>
         <div class="trade-quantity">
           <label for="trade-quantity">成交股数</label>

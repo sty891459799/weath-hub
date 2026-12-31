@@ -15,7 +15,10 @@ const category = ref('股票')
 const query = ref('')
 const input = ref()
 defineExpose({ focus: () => input.value?.inputRef?.focus() })
-const open = ref(false)
+const open = defineModel('open', { type: Boolean, default: false })
+watch(() => props.stockOnly, (stockOnly) => {
+  if (stockOnly) selectCategory('股票')
+})
 const searchRoot = ref(null)
 function closeOnOutsidePress(event) {
   if (open.value && !event.composedPath().includes(searchRoot.value)) open.value = false

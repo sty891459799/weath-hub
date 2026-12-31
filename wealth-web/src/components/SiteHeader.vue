@@ -1,17 +1,31 @@
 <script setup>
-import { ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import holyxieBrand from '../assets/holyxie-brand.png'
 import holyxieBrandDark from '../assets/holyxie-brand-dark.png'
 import MarketSearch from './MarketSearch.vue'
 import router, { username, notice } from '../router'
 import { logout } from '../api/auth'
-import { History, Settings, UserRound as UserFilled, Power as SwitchButton, Upload } from 'lucide-vue-next'
+import { Settings, UserRound as UserFilled, Power as SwitchButton } from 'lucide-vue-next'
 import { stocks } from './watchlistData'
 
 defineProps({ dark: Boolean })
 const emit = defineEmits(['theme-change', 'brand-click'])
 const busy = ref(false)
 const profileOpen = ref(false)
+const search = ref()
+const searchOpen = ref(false)
+const manualTrade = ref(false)
+watch(searchOpen, (open) => {
+  if (!open) manualTrade.value = false
+})
+
+async function openManualTradeSearch() {
+  manualTrade.value = true
+  searchOpen.value = true
+  await nextTick()
+  search.value?.focus()
+}
+defineExpose({ openManualTradeSearch })
 function openProfilePage(name) {
   profileOpen.value = false
   return router.push({ name })
@@ -26,6 +40,10 @@ const groups = { 基金: funds }
 
 function openMarketDetail(row) {
   const [symbol, name, , , type = 'fund'] = row
+  if (manualTrade.value) {
+    manualTrade.value = false
+    return router.push({ name: 'manual-trade', params: { symbol }, query: { name } })
+  }
   return router.push({ name: 'market-detail', params: { type, symbol }, query: { name } })
 }
 async function signOut() {
@@ -42,7 +60,7 @@ async function signOut() {
       <button class="brand" aria-label="HolyXie，返回投资组合" @click="emit('brand-click')">
         <img :src="dark ? holyxieBrandDark : holyxieBrand" alt="" width="250" />
       </button>
-      <MarketSearch :groups="groups" @select="openMarketDetail" />
+      <MarketSearch ref="search" v-model:open="searchOpen" :groups="groups" :stock-only="manualTrade" @select="openMarketDetail" />
       <UPopover v-model:open="profileOpen" :content="{ align: 'end' }" :portal="false" :ui="{ content: 'profile' }">
         <UButton class="profile-trigger" color="neutral" variant="soft" icon="i-lucide-user-round" aria-label="账户菜单" />
         <template #content>
@@ -56,8 +74,6 @@ async function signOut() {
         <div class="theme-status">
           <div class="theme-row"><span>深色模式</span><USwitch :model-value="dark" aria-label="深色模式" @change="emit('theme-change', !dark)" /></div>
         </div>
-        <UButton color="neutral" variant="ghost" class="profile-logout" @click="openProfilePage('trade-import')"><Upload :size="18" />导入交易</UButton>
-        <UButton color="neutral" variant="ghost" class="profile-logout" @click="openProfilePage('trade-records')"><History :size="18" />导入记录</UButton>
         <UButton color="neutral" variant="ghost" class="profile-logout" @click="openProfilePage('settings')"><Settings :size="18" />设置</UButton>
         <UButton color="neutral" variant="ghost" class="profile-logout" :disabled="busy" @click="signOut"><SwitchButton :size="18" />退出登录</UButton>
         </template>
