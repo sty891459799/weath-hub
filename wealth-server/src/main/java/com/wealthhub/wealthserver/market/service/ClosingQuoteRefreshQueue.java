@@ -1,6 +1,7 @@
 package com.wealthhub.wealthserver.market.service;
 
 import com.wealthhub.wealthserver.trade.HsbcTradeService.TradesImported;
+import com.wealthhub.wealthserver.trade.PortfolioDailySnapshotService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpException;
@@ -17,12 +18,10 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.annotation.Async;
-import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
-@EnableAsync
 @ConditionalOnProperty(name = "wealth.quotes.refresh-enabled", havingValue = "true")
 public class ClosingQuoteRefreshQueue {
     private static final String QUEUE = "wealth.closing-quotes.refresh";
@@ -30,11 +29,14 @@ public class ClosingQuoteRefreshQueue {
     private final ClosingQuoteMapper store;
     private final RabbitTemplate rabbit;
     private final ClosingQuoteSnapshotService snapshots;
+    private final PortfolioDailySnapshotService portfolios;
 
-    public ClosingQuoteRefreshQueue(RabbitTemplate rabbit, ClosingQuoteSnapshotService snapshots, ClosingQuoteMapper store) {
+    public ClosingQuoteRefreshQueue(RabbitTemplate rabbit, ClosingQuoteSnapshotService snapshots, ClosingQuoteMapper store,
+                                    PortfolioDailySnapshotService portfolios) {
         this.store = store;
         this.rabbit = rabbit;
         this.snapshots = snapshots;
+        this.portfolios = portfolios;
     }
 
     @Bean
@@ -67,9 +69,24 @@ public class ClosingQuoteRefreshQueue {
         try {
             recordRefreshStart();
             snapshots.refresh();
+            reconcilePortfolios();
         } catch (RuntimeException error) {
             throw new org.springframework.amqp.AmqpRejectAndDontRequeueException(
                     "Closing quote refresh failed. The next scheduled check will retry.", error);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "PT5M", initialDelayString = "PT5M")
+    public void retryUnpublishedSession() {
+        if (snapshots.needsCatchUp()) enqueue();
+    }
+
+    @Scheduled(fixedDelayString = "PT15M", initialDelayString = "PT1M")
+    public void reconcilePortfolios() {
+        try {
+            portfolios.reconcile();
+        } catch (RuntimeException error) {
+            log.warn("Portfolio history reconciliation could not run.", error);
         }
     }
 

@@ -16,7 +16,7 @@ spring:
     password: ${DB_PASSWORD}
 wealth:
   quotes:
-    refresh-enabled: ${WEALTH_QUOTES_REFRESH_ENABLED:false}
+    refresh-enabled: ${WEALTH_QUOTES_REFRESH_ENABLED:true}
 management:
   health:
     redis:

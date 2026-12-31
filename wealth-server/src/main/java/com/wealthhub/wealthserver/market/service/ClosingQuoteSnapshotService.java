@@ -2,17 +2,20 @@ package com.wealthhub.wealthserver.market.service;
 
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
 @Service
 public class ClosingQuoteSnapshotService {
     private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
+    private static final System.Logger LOG = System.getLogger(ClosingQuoteSnapshotService.class.getName());
     private final ClosingQuoteMapper store;
     private final ClosingQuotesService provider;
 
@@ -34,27 +37,39 @@ public class ClosingQuoteSnapshotService {
         return result;
     }
 
+    private static LocalDate cutoff() {
+        return ClosingQuotesService.closingCutoff(ZonedDateTime.now(NEW_YORK).minusMinutes(30));
+    }
+
+    public boolean needsCatchUp() {
+        var published = store.publishedDate();
+        return published == null || cutoff().isAfter(published);
+    }
+
     public void refresh() {
-        var now = ZonedDateTime.now(NEW_YORK);
-        var target = ClosingQuotesService.closingCutoff(now.minusMinutes(30));
+        var cutoff = cutoff();
+        var published = store.publishedDate();
+        var calendar = provider.getQuotes(List.of("SPY"), cutoff).get("SPY");
+        if (calendar == null || calendar.date().isAfter(cutoff)) {
+            LOG.log(System.Logger.Level.WARNING, "Cannot confirm a US trading session through {0}", cutoff);
+            return;
+        }
+        var target = calendar.date();
+        if (published != null && target.isBefore(published)) return;
+        if (target.equals(published) && target.isBefore(cutoff)) return;
         var required = store.heldSymbols(target);
         if (required.isEmpty()) return;
 
         var missing = new TreeSet<>(required);
         missing.removeAll(store.storedSymbols(target));
-        var seenDates = new TreeSet<java.time.LocalDate>();
-        seenDates.add(target);
         provider.getQuotes(missing, target).forEach((symbol, quote) -> {
-            store.save(symbol, quote.date(), quote.close(), quote.change());
-            seenDates.add(quote.date());
+            if (target.equals(quote.date())) store.save(symbol, target, quote.close(), quote.change());
         });
-        var published = store.publishedDate();
-        for (var date : seenDates.descendingSet()) {
-            if (published != null && date.isBefore(published)) break;
-            if (new HashSet<>(store.storedSymbols(date)).containsAll(required)) {
-                store.publish(date);
-                break;
-            }
+        missing.removeAll(store.storedSymbols(target));
+        if (missing.isEmpty()) {
+            store.publish(target);
+        } else {
+            LOG.log(System.Logger.Level.WARNING, "Closing quotes pending for {0}: {1}", target, missing);
         }
     }
 }

@@ -57,5 +57,23 @@ public interface ClosingQuoteMapper {
             """)
     void recordRefreshStart();
 
+    @Select("""
+            SELECT symbol, quote_date AS date, close_price AS closePrice, price_change AS priceChange
+            FROM closing_quote WHERE symbol = #{symbol} AND quote_date BETWEEN #{from} AND #{to}
+            ORDER BY quote_date
+            """)
+    List<PublishedQuote> history(String symbol, LocalDate from, LocalDate to);
+
+    @Insert("""
+            <script>
+            INSERT IGNORE INTO closing_quote (symbol, quote_date, close_price)
+            VALUES
+            <foreach collection="rows" item="row" separator=",">
+              (#{row.symbol}, #{row.date}, #{row.closePrice})
+            </foreach>
+            </script>
+            """)
+    void insertHistory(List<PublishedQuote> rows);
+
     record PublishedQuote(String symbol, LocalDate date, BigDecimal closePrice, BigDecimal priceChange) {}
 }

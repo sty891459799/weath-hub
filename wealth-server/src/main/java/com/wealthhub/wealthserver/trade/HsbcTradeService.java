@@ -68,10 +68,15 @@ public class HsbcTradeService {
 
     public record TradesImported() {}
 
+    public record ManualTradeDeleted(long userId) {}
+
+    @Transactional
     public void deleteManual(String username, String sourceRef) {
-        if (trades.deleteManual(userId(username), sourceRef) == 0) {
+        long id = userId(username);
+        if (trades.deleteManual(id, sourceRef) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+        events.publishEvent(new ManualTradeDeleted(id));
     }
 
     public List<ImportedTrade> list(String username) {
@@ -96,7 +101,7 @@ public class HsbcTradeService {
         return new ImportedTradePage(items, total, page, size);
     }
 
-    private long userId(String username) {
+    long userId(String username) {
         var user = users.findByUsername(username);
         if (user == null || !Boolean.TRUE.equals(user.getEnabled())) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);

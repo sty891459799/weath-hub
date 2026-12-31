@@ -89,6 +89,23 @@ class HsbcTradeServiceTest {
         verifyNoInteractions(users, trades, events);
     }
 
+    @Test
+    void manualDeletePublishesOnlyItsOwnEvent() {
+        when(trades.deleteManual(7L, "MANUAL:demo")).thenReturn(1);
+        service.deleteManual("demo", "MANUAL:demo");
+        verify(events).publishEvent(new HsbcTradeService.ManualTradeDeleted(7L));
+        verifyNoMoreInteractions(events);
+        verify(manager).commit(transaction);
+    }
+
+    @Test
+    void missingManualTradeDoesNotPublishAnEvent() {
+        var error = assertThrows(ResponseStatusException.class,
+                () -> service.deleteManual("demo", "MANUAL:missing"));
+        assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+        verifyNoInteractions(events);
+    }
+
     private static Row row(String ref, String price) {
         var day = LocalDate.of(2026, 1, 20);
         return new Row("MSFT", "BUY", day, day.plusDays(1), price, 1, price, "HSBC:" + ref);
